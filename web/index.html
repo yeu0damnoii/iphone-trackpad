@@ -8,6 +8,35 @@
         <h1>
             a little testing:))
         </h1>
-        <button>abc</button>
+        <button id="hello-btn">Say hello</button>
+        <p id="status"></p>
+
+<script>
+  // TODO 1: build the address as a string: "ws://" + the host of this page + ":8765"
+  //         hint: location.hostname gives the host
+    let address = "ws://" + location.hostname + ":8765"
+  // TODO 2: create the connection: const socket = new WebSocket(...)
+    const socket = new WebSocket(address)
+  // TODO 3: when the connection opens, console.log a message
+  //         hint: socket.onopen = function () { ... }
+    socket.onopen = function () {
+        console.log("connection opened")
+        document.getElementById("status").textContent = 'connected'
+    }
+  // TODO 4: get the button with document.getElementById("hello-btn")
+  //         and add a "click" event listener
+    let btn = document.getElementById("hello-btn")
+    btn.addEventListener('click', function handleclick() {
+        if (socket.readyState === WebSocket.OPEN)
+        socket.send(JSON.stringify({"type":"hello"}))
+    })
+  // TODO 5: inside the listener, if socket.readyState === WebSocket.OPEN,
+  //         send a JSON string such as {type: "hello"}
+  //         hint: socket.send(JSON.stringify({ ... }))
+
+  socket.onclose = function () {
+    document.getElementById("status").textContent = 'disconnected'
+  }
+</script>
     </body>
 </html>

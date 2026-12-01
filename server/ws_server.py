@@ -1,8 +1,12 @@
 import asyncio
 import json
 import websockets
+from mouse import move_cursor
 
 PORT = 8765
+
+# TODO 1: ở đầu file, import hàm: from mouse import move_cursor
+#         (ws_server.py và mouse.py cùng nằm trong server/ nên import được)
 
 
 async def handler(websocket):
@@ -15,6 +19,21 @@ async def handler(websocket):
     # TODO 2: inside the loop, turn the string into a dict with json.loads(message)
     # TODO 3: print the dict so you can see it in the terminal
         print(msg)
+        # TODO 2: trong hàm xử lý tin nhắn, bạn đã có json.loads(...) cho "hello".
+#         Thêm nhánh: nếu data["type"] == "move" thì print dx và dy.
+# Hint: dùng data["dx"] và data["dy"]. Nếu in ra quá nhanh khó đọc, đó là bình thường.
+        if msg["type"] == "move":
+            print(f"{msg["dx"]} and {msg["dy"]}")
+
+
+# Trong hàm xử lý tin nhắn, nhánh type == "move":
+#   TODO 2: bỏ print dx, dy
+#   TODO 3: kiểm tra dx và dy là số (int hoặc float), nếu không thì bỏ qua tin đó
+#           hint: isinstance(dx, (int, float))
+#   TODO 4: gọi move_cursor(dx, dy)
+            if isinstance(msg["dx"], (int, float)) and isinstance(msg["dy"], (int, float)):
+                move_cursor(msg["dx"], msg["dy"])
+
     print("Phone disconnected")
 
 

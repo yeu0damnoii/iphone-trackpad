@@ -3,6 +3,19 @@
     <head>
         <title>hellomtfks</title>
         <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+            #pad {
+                width: 100%;
+                height: 80vh;
+                background-color: lightpink;
+                touch-action: none;
+            }
+            h1, p{
+                padding: 0;
+                margin: 0
+            }
+
+        </style>
     </head>
     <body>
         <h1>
@@ -10,6 +23,16 @@
         </h1>
         <button id="hello-btn">Say hello</button>
         <p id="status"></p>
+        <div id="pad"></div>
+        <pre id="debug">
+
+        </pre>
+
+<!-- TODO 1: tạo một div id="pad" chiếm gần hết màn hình (CSS: width/height 100%,
+     background màu xám nhạt, touch-action: none) -->
+
+
+<!-- TODO 2: tạo một <pre id="debug"> để in dx, dy -->
 
 <script>
   // TODO 1: build the address as a string: "ws://" + the host of this page + ":8765"
@@ -37,6 +60,43 @@
   socket.onclose = function () {
     document.getElementById("status").textContent = 'disconnected'
   }
+
+  const pad = document.getElementById("pad");
+  const debug = document.getElementById("debug");
+
+  let lastX = null;
+  let lastY = null;
+
+  pad.addEventListener("touchstart", (e) => {
+    // TODO 3: lưu lastX, lastY từ e.touches[0]
+    const touch = e.touches[0];
+    lastX = touch.clientX
+    lastY = touch.clientY
+  }, { passive: false });
+
+  pad.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    // TODO 4: tính dx = vị trí mới - lastX, dy tương tự
+    const touch = e.touches[0];
+    const dx  = (touch.clientX - lastX)
+    const dy = (touch.clientY - lastY)
+    // TODO 5: in dx, dy vào debug.textContent
+    debug.textContent = `dx: ${dx.toFixed(1)}, dy: ${dy.toFixed(1)}`;    
+    // TODO 6: cập nhật lastX, lastY
+    lastX = touch.clientX
+    lastY = touch.clientY
+    // TODO 1: sau khi tính dx, dy, nếu socket.readyState === WebSocket.OPEN
+//         thì gửi JSON.stringify({ type: "move", dx: ..., dy: ... })
+    if (socket.readyState === WebSocket.OPEN)
+        socket.send(JSON.stringify({"type":"move", dx: dx, dy: dy}))
+
+  }, { passive: false });
+
+  pad.addEventListener("touchend", () => {
+    // TODO 7: đặt lastX, lastY về null
+    lastX = null;
+    lastY = null;
+  });
 </script>
     </body>
 </html>

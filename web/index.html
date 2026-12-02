@@ -43,6 +43,17 @@
     let maxFingers = 0;
     let movedPx = 0;
 
+    let lastMidX = 0;
+    let lastMidY = 0;
+
+// TODO 2: write a helper that returns the midpoint 2of the first two touches
+function getMidpoint(touches) {
+    let x = (touches[0].clientX + touches[1].clientX ) /2
+    let y = (touches[0].clientY + touches[1].clientY ) /2
+    return { x: x, y: y };
+}
+
+
 
     let address = "ws://" + location.hostname + ":8765"
     const socket = new WebSocket(address)
@@ -70,7 +81,11 @@
   pad.addEventListener("touchstart", (e) => {
     if (e.touches.length === 1) {
         touchStartTime = Date.now(); movedPx = 0; maxFingers = 0;
-    }
+    } else if (e.touches.length === 2) {        
+        const mid = getMidpoint(e.touches)
+        lastMidX = mid.x
+        lastMidY = mid.y}
+
     maxFingers = Math.max(maxFingers, e.touches.length)
     const touch = e.touches[0];
     lastX = touch.clientX
@@ -92,8 +107,24 @@
     lastX = touch.clientX
     lastY = touch.clientY
     if (socket.readyState === WebSocket.OPEN)
-        {if (maxFingers === 1) {
-            socket.send(JSON.stringify({"type":"move", dx: dx, dy: dy}))}}
+        {if (maxFingers === 1) 
+            {
+                socket.send(JSON.stringify({"type":"move", dx: dx, dy: dy}))
+            }
+         if (e.touches.length === 2)
+            {
+                const mid = getMidpoint(e.touches)
+                currentX = mid.x
+                currentY = mid.y
+                scrollDx = currentX - lastMidX
+                scrollDy = currentY - lastMidY
+                socket.send(JSON.stringify({"type": 'scroll', dx: scrollDx, dy: scrollDy }))
+                lastMidX = currentX
+                lastMidY = currentY
+            }
+        
+        }
+        
         
 
   }, { passive: false });

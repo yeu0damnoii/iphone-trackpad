@@ -1,7 +1,7 @@
 import asyncio
 import json
 import websockets
-from mouse import move_cursor, click, right_click
+from mouse import move_cursor, click, right_click, scroll
 
 PORT = 8765
 
@@ -25,12 +25,6 @@ async def handler(websocket):
         if msg["type"] == "move":
         
 
-
-# Trong hàm xử lý tin nhắn, nhánh type == "move":
-#   TODO 2: bỏ print dx, dy
-#   TODO 3: kiểm tra dx và dy là số (int hoặc float), nếu không thì bỏ qua tin đó
-#           hint: isinstance(dx, (int, float))
-#   TODO 4: gọi move_cursor(dx, dy)
             if isinstance(msg["dx"], (int, float)) and isinstance(msg["dy"], (int, float)):
                 move_cursor(msg["dx"], msg["dy"])
         elif msg["type"] == "click":
@@ -38,6 +32,9 @@ async def handler(websocket):
             click(count)
         elif msg["type"] == "rightclick": 
             right_click()
+        elif msg["type"] == "scroll":
+            scroll(msg["dx"], msg["dy"])
+
 
     print("Phone disconnected")
 

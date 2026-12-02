@@ -11,7 +11,9 @@ from Quartz import(
     CGDisplayPixelsHigh,
     CGEventSetIntegerValueField, kCGMouseEventClickState,
     kCGEventLeftMouseDown, kCGEventLeftMouseUp, kCGMouseButtonLeft, kCGHIDEventTap,
-    kCGEventRightMouseDown, kCGEventRightMouseUp, kCGMouseButtonRight
+    kCGEventRightMouseDown, kCGEventRightMouseUp, kCGMouseButtonRight,
+    CGEventCreateScrollWheelEvent,
+    kCGScrollEventUnitPixel,
 
 )
 
@@ -20,7 +22,28 @@ import math
 # TODO 1: ở đầu file, tạo hằng số SPEED = 1.0
 speed = 1.0
 acc = 0.1
+SCROLL_SPEED = 1.5   # multiplier, start here and adjust
+SCROLL_SIGN = 1      # flip to -1 if the direction feels wrong
 
+_rem_x = 0.0
+_rem_y = 0.0
+
+def scroll(dx, dy):
+    global _rem_x, _rem_y
+    total_x = dx * SCROLL_SPEED * SCROLL_SIGN + _rem_x  
+    total_y = dy * SCROLL_SPEED * SCROLL_SIGN + _rem_y  
+
+    whole_x = int(total_x) 
+    whole_y = int(total_y)
+    _rem_x = total_x - whole_x
+    _rem_y = total_y - whole_y
+    if whole_x == 0 and whole_y ==0:
+        return
+    
+
+    event = CGEventCreateScrollWheelEvent(None, kCGScrollEventUnitPixel, 2, whole_y, whole_x)
+    CGEventPost(kCGHIDEventTap, event)
+    # note the order: wheel1 = vertical (y), wheel2 = horizontal (x)
 
 def right_click():
     # TODO 9: giống click(), nhưng dùng kCGEventRightMouseDown / kCGEventRightMouseUp

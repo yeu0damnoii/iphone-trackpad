@@ -14,6 +14,9 @@ from Quartz import(
     kCGEventRightMouseDown, kCGEventRightMouseUp, kCGMouseButtonRight,
     CGEventCreateScrollWheelEvent,
     kCGScrollEventUnitPixel,
+    CGEventCreateKeyboardEvent, CGEventKeyboardSetUnicodeString, CGEventSetFlags,
+    kCGEventFlagMaskCommand, kCGEventFlagMaskAlternate,
+    kCGEventFlagMaskControl, kCGEventFlagMaskShift,
 
 )
 
@@ -105,7 +108,51 @@ def move_cursor(dx, dy):
     event = CGEventCreateMouseEvent(None, kCGEventMouseMoved, (x, y), kCGMouseButtonLeft)
     CGEventPost(kCGHIDEventTap, event)
 
+# --- M7: keyboard ---
+KEYCODES = {
+    "esc": 53, "tab": 48, "return": 36, "delete": 51,
+    "left": 123, "right": 124, "down": 125, "up": 126,
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
+    "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32,
+    "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46,
+    "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25, "0": 29,
+}
+MOD_FLAGS = {
+    "cmd": kCGEventFlagMaskCommand, "opt": kCGEventFlagMaskAlternate,
+    "ctrl": kCGEventFlagMaskControl, "shift": kCGEventFlagMaskShift,
+}
 
+def _flags(mods):
+    flags = 0
+    for m in mods:
+        flags |= MOD_FLAGS.get(m, 0)
+    return flags
+
+def press_key(name, mods=()):
+    """Press a physical key by name (e.g. 'esc', 'c') with optional modifiers."""
+    code = KEYCODES.get(name)
+    if code is None:
+        return
+    flags = _flags(mods)
+    down = CGEventCreateKeyboardEvent(None, code, True)
+    up = CGEventCreateKeyboardEvent(None, code, False)
+    CGEventSetFlags(down, flags)
+    CGEventSetFlags(up, flags)
+    CGEventPost(kCGHIDEventTap, down)
+    CGEventPost(kCGHIDEventTap, up)
+
+def type_text(text, mods=()):
+    """Plain text -> send the characters. With modifiers -> treat as a shortcut (Cmd+C)."""
+    if mods:
+        press_key(text.lower(), mods)
+        return
+    for ch in text:
+        down = CGEventCreateKeyboardEvent(None, 0, True)
+        up = CGEventCreateKeyboardEvent(None, 0, False)
+        CGEventKeyboardSetUnicodeString(down, len(ch), ch)
+        CGEventKeyboardSetUnicodeString(up, len(ch), ch)
+        CGEventPost(kCGHIDEventTap, down)
+        CGEventPost(kCGHIDEventTap, up)
 
 if __name__ == "__main__":
     # TODO 7: test: in vị trí con trỏ, gọi move_cursor(100, 0), in lại vị trí

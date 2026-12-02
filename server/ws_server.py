@@ -1,7 +1,7 @@
 import asyncio
 import json
 import websockets
-from mouse import move_cursor, click, right_click, scroll
+from mouse import move_cursor, click, right_click, scroll, type_text, press_key
 
 PORT = 8765
 
@@ -34,6 +34,12 @@ async def handler(websocket):
             right_click()
         elif msg["type"] == "scroll":
             scroll(msg["dx"], msg["dy"])
+        elif msg["type"] == "text":
+            text = msg.get("text")
+            if isinstance(text, str) and len(text) <= 50:
+                    type_text(text, msg.get("mods", []))
+        elif msg["type"] == "key":
+            press_key(msg.get("name", ""), msg.get("mods", []))
 
 
     print("Phone disconnected")

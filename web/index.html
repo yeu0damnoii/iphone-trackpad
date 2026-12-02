@@ -3,6 +3,7 @@
     <head>
         <title>hellomtfks</title>
         <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta charset = "utf-8">
         <style>
             #pad {
                 width: 100%;
@@ -14,6 +15,7 @@
                 padding: 0;
                 margin: 0
             }
+            .mod.on { background: orange; }
 
         </style>
     </head>
@@ -22,6 +24,27 @@
             a little testing:))
         </h1>
         <button id="hello-btn">Say hello</button>
+        <button id="mode-btn">Keyboard</button>
+<input id="kb-input" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"
+       style="position:absolute; opacity:0; width:1px; height:1px;">
+<div id="kb-panel" style="display:none">
+    <div id="mods">
+        <button class="mod" data-mod="cmd">Cmd</button>
+        <button class="mod" data-mod="opt">Opt</button>
+        <button class="mod" data-mod="ctrl">Ctrl</button>
+        <button class="mod" data-mod="shift">Shift</button>
+    </div>
+    <div id="keys">
+        <button class="key" data-key="esc">Esc</button>
+        <button class="key" data-key="tab">Tab</button>
+        <button class="key" data-key="left">←</button>
+        <button class="key" data-key="up">↑</button>
+        <button class="key" data-key="down">↓</button>
+        <button class="key" data-key="right">→</button>
+        <button class="key" data-key="delete">Delete</button>
+        <button class="key" data-key="return">Return</button>
+    </div>
+</div>
         <p id="status"></p>
         <div id="pad"></div>
         <pre id="debug">
@@ -160,7 +183,55 @@ function getMidpoint(touches) {
     lastY = null;
   });
 
+// --- M7: keyboard mode ---
+const modeBtn = document.getElementById("mode-btn");
+const kbPanel = document.getElementById("kb-panel");
+const kbInput = document.getElementById("kb-input");
+let keyboardMode = false;
+const activeMods = new Set();
 
+function sendKb(payload) {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ ...payload, mods: [...activeMods] }));
+    activeMods.clear();   // modifiers are "sticky for one key"
+    document.querySelectorAll(".mod").forEach(b => b.classList.remove("on"));
+}
+
+modeBtn.addEventListener("click", () => {
+    keyboardMode = !keyboardMode;
+    pad.style.display = keyboardMode ? "none" : "block";
+    kbPanel.style.display = keyboardMode ? "block" : "none";
+    if (keyboardMode) kbInput.focus();   // iOS only opens the keyboard from a user tap
+    else kbInput.blur();
+});
+
+// letters: beforeinput tells us exactly what was typed
+kbInput.addEventListener("beforeinput", (e) => {
+    if (e.inputType === "insertText" && e.data) {
+        sendKb({ type: "text", text: e.data });
+    }
+    e.preventDefault();   // keep the real input empty
+});
+
+// Backspace / Enter on the soft keyboard
+kbInput.addEventListener("keydown", (e) => {
+    if (e.key === "Backspace") { sendKb({ type: "key", name: "delete" }); e.preventDefault(); }
+    if (e.key === "Enter")     { sendKb({ type: "key", name: "return" }); e.preventDefault(); }
+});
+
+// special keys + modifiers: use touchstart + preventDefault so the iOS keyboard does not close
+kbPanel.addEventListener("touchstart", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    e.preventDefault();
+    if (btn.dataset.mod) {
+        const m = btn.dataset.mod;
+        if (activeMods.has(m)) { activeMods.delete(m); btn.classList.remove("on"); }
+        else { activeMods.add(m); btn.classList.add("on"); }
+    } else if (btn.dataset.key) {
+        sendKb({ type: "key", name: btn.dataset.key });
+    }
+}, { passive: false });
 
 
 </script>

@@ -28,34 +28,34 @@
 
         </pre>
 
-<!-- TODO 1: tạo một div id="pad" chiếm gần hết màn hình (CSS: width/height 100%,
-     background màu xám nhạt, touch-action: none) -->
-
-
-<!-- TODO 2: tạo một <pre id="debug"> để in dx, dy -->
 
 <script>
-  // TODO 1: build the address as a string: "ws://" + the host of this page + ":8765"
-  //         hint: location.hostname gives the host
+    // --- M3: tap detection ---
+    const TAP_MAX_MS = 200;   // tap must be shorter than this
+    const TAP_MAX_PX = 10;    // tap must move less than this
+    const DOUBLE_TAP_MS = 300;   // second tap must come within this
+    let lastTapTime = 0;
+
+    let touchStartTime = 0;
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    let maxFingers = 0;
+    let movedPx = 0;
+
+
     let address = "ws://" + location.hostname + ":8765"
-  // TODO 2: create the connection: const socket = new WebSocket(...)
     const socket = new WebSocket(address)
-  // TODO 3: when the connection opens, console.log a message
-  //         hint: socket.onopen = function () { ... }
     socket.onopen = function () {
         console.log("connection opened")
         document.getElementById("status").textContent = 'connected'
     }
-  // TODO 4: get the button with document.getElementById("hello-btn")
-  //         and add a "click" event listener
+
     let btn = document.getElementById("hello-btn")
     btn.addEventListener('click', function handleclick() {
         if (socket.readyState === WebSocket.OPEN)
         socket.send(JSON.stringify({"type":"hello"}))
     })
-  // TODO 5: inside the listener, if socket.readyState === WebSocket.OPEN,
-  //         send a JSON string such as {type: "hello"}
-  //         hint: socket.send(JSON.stringify({ ... }))
 
   socket.onclose = function () {
     document.getElementById("status").textContent = 'disconnected'
@@ -68,35 +68,70 @@
   let lastY = null;
 
   pad.addEventListener("touchstart", (e) => {
-    // TODO 3: lưu lastX, lastY từ e.touches[0]
+    if (e.touches.length === 1) {
+        touchStartTime = Date.now(); movedPx = 0; maxFingers = 0;
+    }
+    maxFingers = Math.max(maxFingers, e.touches.length)
     const touch = e.touches[0];
     lastX = touch.clientX
     lastY = touch.clientY
+
   }, { passive: false });
+
 
   pad.addEventListener("touchmove", (e) => {
     e.preventDefault();
-    // TODO 4: tính dx = vị trí mới - lastX, dy tương tự
+
     const touch = e.touches[0];
     const dx  = (touch.clientX - lastX)
     const dy = (touch.clientY - lastY)
-    // TODO 5: in dx, dy vào debug.textContent
+    movedPx += Math.hypot(dx, dy)
+
     debug.textContent = `dx: ${dx.toFixed(1)}, dy: ${dy.toFixed(1)}`;    
-    // TODO 6: cập nhật lastX, lastY
+
     lastX = touch.clientX
     lastY = touch.clientY
-    // TODO 1: sau khi tính dx, dy, nếu socket.readyState === WebSocket.OPEN
-//         thì gửi JSON.stringify({ type: "move", dx: ..., dy: ... })
     if (socket.readyState === WebSocket.OPEN)
-        socket.send(JSON.stringify({"type":"move", dx: dx, dy: dy}))
+        {if (maxFingers === 1) {
+            socket.send(JSON.stringify({"type":"move", dx: dx, dy: dy}))}}
+        
 
   }, { passive: false });
 
-  pad.addEventListener("touchend", () => {
-    // TODO 7: đặt lastX, lastY về null
+
+  pad.addEventListener("touchend", (e) => {
+    e.preventDefault();
+    if (e.touches.length > 0) {return}
+
+    duration = Date.now()  - touchStartTime
+    isTap = duration < TAP_MAX_MS && movedPx < TAP_MAX_PX
+
+    if (isTap) {
+        if (socket.readyState === WebSocket.OPEN)
+        if (isTap && maxFingers === 1) {
+            now = Date.now()
+            if (now - lastTapTime < DOUBLE_TAP_MS ) {count = 2}
+            else {count = 1} 
+            socket.send(JSON.stringify({"type":"click", count: count}))
+            if (count === 2) {lastTapTime = 0  }
+            else {lastTapTime = now }
+        } else if (isTap && maxFingers === 2) {
+            socket.send(JSON.stringify({"type": "rightclick" }))
+        }
+        
+
+        
+
+
+    }
+
     lastX = null;
     lastY = null;
   });
+
+
+
+
 </script>
     </body>
 </html>

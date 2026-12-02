@@ -8,14 +8,43 @@ from Quartz import(
     kCGMouseButtonLeft,
     CGMainDisplayID, 
     CGDisplayPixelsWide, 
-    CGDisplayPixelsHigh
+    CGDisplayPixelsHigh,
+    CGEventSetIntegerValueField, kCGMouseEventClickState,
+    kCGEventLeftMouseDown, kCGEventLeftMouseUp, kCGMouseButtonLeft, kCGHIDEventTap,
+    kCGEventRightMouseDown, kCGEventRightMouseUp, kCGMouseButtonRight
+
 )
 
 import math
 
 # TODO 1: ở đầu file, tạo hằng số SPEED = 1.0
 speed = 1.0
-acc = 0.05
+acc = 0.1
+
+
+def right_click():
+    # TODO 9: giống click(), nhưng dùng kCGEventRightMouseDown / kCGEventRightMouseUp
+    #         và kCGMouseButtonRight. Không cần click state vì chuột phải không có double.
+    pos = CGEventGetLocation(CGEventCreate(None))
+    down = CGEventCreateMouseEvent(None, kCGEventRightMouseDown, pos, kCGMouseButtonRight)
+    up = CGEventCreateMouseEvent(None, kCGEventRightMouseUp, pos, kCGMouseButtonRight)
+    CGEventPost(kCGHIDEventTap, down)
+    CGEventPost(kCGHIDEventTap, up)
+
+
+def click(count=1):
+    # TODO 1: lấy vị trí con trỏ hiện tại:
+    pos = CGEventGetLocation(CGEventCreate(None))
+    # TODO 2: tạo sự kiện nhấn xuống:
+    down = CGEventCreateMouseEvent(None, kCGEventLeftMouseDown, pos, kCGMouseButtonLeft)
+    # TODO 3: tạo sự kiện nhả ra (giống TODO 2 nhưng dùng kCGEventLeftMouseUp)
+    up = CGEventCreateMouseEvent(None, kCGEventLeftMouseUp, pos, kCGMouseButtonLeft)
+    # TODO 4: gửi cả hai vào hệ thống, down trước rồi up:
+    CGEventSetIntegerValueField(down, kCGMouseEventClickState, count)
+    CGEventSetIntegerValueField(up,   kCGMouseEventClickState, count)
+    CGEventPost(kCGHIDEventTap, down)
+    CGEventPost(kCGHIDEventTap, up)
+
 
 def apply_acceleration(dx, dy):
     # TODO 4: tính magnitude bằng math.hypot(dx, dy)

@@ -69,6 +69,8 @@
     let lastMidX = 0;
     let lastMidY = 0;
 
+    let dragging = false;
+
 // TODO 2: write a helper that returns the midpoint 2of the first two touches
 function getMidpoint(touches) {
     let x = (touches[0].clientX + touches[1].clientX ) /2
@@ -129,24 +131,27 @@ function getMidpoint(touches) {
 
     lastX = touch.clientX
     lastY = touch.clientY
-    if (socket.readyState === WebSocket.OPEN)
-        {if (maxFingers === 1) 
-            {
-                socket.send(JSON.stringify({"type":"move", dx: dx, dy: dy}))
+        if (socket.readyState === WebSocket.OPEN) {
+        if (e.touches.length === 3 || dragging) {
+            // 3 fingers (or still dragging after one finger lifts): press once, then drag
+            if (!dragging) {
+                dragging = true;
+                socket.send(JSON.stringify({ "type": "dragstart" }))
             }
-         if (e.touches.length === 2)
-            {
-                const mid = getMidpoint(e.touches)
-                currentX = mid.x
-                currentY = mid.y
-                scrollDx = currentX - lastMidX
-                scrollDy = currentY - lastMidY
-                socket.send(JSON.stringify({"type": 'scroll', dx: scrollDx, dy: scrollDy }))
-                lastMidX = currentX
-                lastMidY = currentY
-            }
-        
+            socket.send(JSON.stringify({ "type": "drag", dx: dx, dy: dy }))
+        } else if (maxFingers === 1) {
+            socket.send(JSON.stringify({ "type": "move", dx: dx, dy: dy }))
+        } else if (e.touches.length === 2) {
+            const mid = getMidpoint(e.touches)
+            const currentX = mid.x
+            const currentY = mid.y
+            const scrollDx = currentX - lastMidX
+            const scrollDy = currentY - lastMidY
+            socket.send(JSON.stringify({ "type": 'scroll', dx: scrollDx, dy: scrollDy }))
+            lastMidX = currentX
+            lastMidY = currentY
         }
+    }
         
         
 
@@ -155,7 +160,21 @@ function getMidpoint(touches) {
 
   pad.addEventListener("touchend", (e) => {
     e.preventDefault();
-    if (e.touches.length > 0) {return}
+        if (e.touches.length > 0) {
+        // a finger lifted but others remain: re-anchor so the cursor does not jump
+        lastX = e.touches[0].clientX
+        lastY = e.touches[0].clientY
+        return
+    }
+
+    if (dragging) {
+        if (socket.readyState === WebSocket.OPEN)
+            socket.send(JSON.stringify({ "type": "dragend" }))
+        dragging = false
+        lastX = null
+        lastY = null
+        return
+    }
 
     duration = Date.now()  - touchStartTime
     isTap = duration < TAP_MAX_MS && movedPx < TAP_MAX_PX

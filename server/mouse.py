@@ -17,7 +17,7 @@ from Quartz import(
     CGEventCreateKeyboardEvent, CGEventKeyboardSetUnicodeString, CGEventSetFlags,
     kCGEventFlagMaskCommand, kCGEventFlagMaskAlternate,
     kCGEventFlagMaskControl, kCGEventFlagMaskShift,
-
+    kCGEventLeftMouseDragged
 )
 
 import math
@@ -153,6 +153,29 @@ def type_text(text, mods=()):
         CGEventKeyboardSetUnicodeString(up, len(ch), ch)
         CGEventPost(kCGHIDEventTap, down)
         CGEventPost(kCGHIDEventTap, up)
+
+# --- M5: drag ---
+def mouse_down():
+    pos = CGEventGetLocation(CGEventCreate(None))
+    event = CGEventCreateMouseEvent(None, kCGEventLeftMouseDown, pos, kCGMouseButtonLeft)
+    CGEventPost(kCGHIDEventTap, event)
+
+
+def drag_move(dx, dy):
+    # Same as move_cursor, but the event type is "Dragged" because the button is held down.
+    x, y = get_cursor_position()
+    dx, dy = apply_acceleration(dx, dy)
+    main_display = CGMainDisplayID()
+    x = max(0, min(x + dx, CGDisplayPixelsWide(main_display) - 1))
+    y = max(0, min(y + dy, CGDisplayPixelsHigh(main_display) - 1))
+    event = CGEventCreateMouseEvent(None, kCGEventLeftMouseDragged, (x, y), kCGMouseButtonLeft)
+    CGEventPost(kCGHIDEventTap, event)
+
+
+def mouse_up():
+    pos = CGEventGetLocation(CGEventCreate(None))
+    event = CGEventCreateMouseEvent(None, kCGEventLeftMouseUp, pos, kCGMouseButtonLeft)
+    CGEventPost(kCGHIDEventTap, event)
 
 if __name__ == "__main__":
     # TODO 7: test: in vị trí con trỏ, gọi move_cursor(100, 0), in lại vị trí

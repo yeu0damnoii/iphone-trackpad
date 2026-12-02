@@ -1,48 +1,48 @@
 import asyncio
 import json
 import websockets
-from mouse import move_cursor, click, right_click, scroll, type_text, press_key
+
+from mouse import (move_cursor, click, right_click, scroll, type_text, press_key, mouse_down, drag_move, mouse_up)
 
 PORT = 8765
-
-# TODO 1: ở đầu file, import hàm: from mouse import move_cursor
-#         (ws_server.py và mouse.py cùng nằm trong server/ nên import được)
-
-
 async def handler(websocket):
     """Runs once for every phone that connects."""
     print("Phone connected")
-    # TODO 1: loop over incoming messages with: async for message in websocket:
-    #         (each `message` is a string sent by the phone)
-    async for message in websocket:
-        msg = json.loads(message)
-    # TODO 2: inside the loop, turn the string into a dict with json.loads(message)
-    # TODO 3: print the dict so you can see it in the terminal
+    dragging = False
+    try:
+        async for message in websocket:
+            msg = json.loads(message)
 
-        # TODO 2: trong hàm xử lý tin nhắn, bạn đã có json.loads(...) cho "hello".
-#         Thêm nhánh: nếu data["type"] == "move" thì print dx và dy.
-# Hint: dùng data["dx"] và data["dy"]. Nếu in ra quá nhanh khó đọc, đó là bình thường.
-        if msg["type"] == "move":
-        
-
-            if isinstance(msg["dx"], (int, float)) and isinstance(msg["dy"], (int, float)):
-                move_cursor(msg["dx"], msg["dy"])
-        elif msg["type"] == "click":
-            count = msg.get("count", 1)
-            click(count)
-        elif msg["type"] == "rightclick": 
-            right_click()
-        elif msg["type"] == "scroll":
-            scroll(msg["dx"], msg["dy"])
-        elif msg["type"] == "text":
-            text = msg.get("text")
-            if isinstance(text, str) and len(text) <= 50:
+            if msg["type"] == "move":
+                if isinstance(msg["dx"], (int, float)) and isinstance(msg["dy"], (int, float)):
+                    move_cursor(msg["dx"], msg["dy"])
+            elif msg["type"] == "click":
+                click(msg.get("count", 1))
+            elif msg["type"] == "rightclick":
+                right_click()
+            elif msg["type"] == "scroll":
+                scroll(msg["dx"], msg["dy"])
+            elif msg["type"] == "text":
+                text = msg.get("text")
+                if isinstance(text, str) and len(text) <= 50:
                     type_text(text, msg.get("mods", []))
-        elif msg["type"] == "key":
-            press_key(msg.get("name", ""), msg.get("mods", []))
-
-
-    print("Phone disconnected")
+            elif msg["type"] == "key":
+                press_key(msg.get("name", ""), msg.get("mods", []))
+            elif msg["type"] == "dragstart":
+                mouse_down()
+                dragging = True
+            elif msg["type"] == "drag":
+                if dragging and isinstance(msg["dx"], (int, float)) and isinstance(msg["dy"], (int, float)):
+                    drag_move(msg["dx"], msg["dy"])
+            elif msg["type"] == "dragend":
+                if dragging:
+                    mouse_up()
+                    dragging = False
+    finally:
+        # If the phone disconnects mid-drag, release the button so the Mac is not stuck.
+        if dragging:
+            mouse_up()
+        print("Phone disconnected")
 
 # TODO 10: import thêm right_click
 # TODO 11: thêm nhánh elif msg["type"] == "rightclick": right_click()

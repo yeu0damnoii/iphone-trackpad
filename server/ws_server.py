@@ -13,7 +13,8 @@ import math
 
 import websockets
 
-from mouse import move_cursor, drag_move, click, right_click, scroll, mouse_down, mouse_up
+from mouse import (move_cursor, drag_move, click, right_click, scroll,
+                   mouse_down, mouse_up, open_notification_center)
 from keyboard import press_key, media_key
 
 PORT = 8765
@@ -81,6 +82,8 @@ async def handler(websocket):
                 if dragging:
                     mouse_up()
                     dragging = False
+            elif kind == "notification_center":
+                open_notification_center()
 
             # ---- keyboard ----
             elif kind == "key":

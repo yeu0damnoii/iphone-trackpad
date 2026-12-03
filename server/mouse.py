@@ -150,6 +150,25 @@ def mouse_up():
     _post(CGEventCreateMouseEvent(None, kCGEventLeftMouseUp, pos, kCGMouseButtonLeft))
 
 
+def open_notification_center():
+    """
+    Workaround for "swipe left from the right edge with 2 fingers".
+    macOS has no shortcut for Notification Center, but clicking the date and time
+    (always the last item on the right of the menu bar) opens it.
+    So: jump to the clock, click, then put the cursor back where it was.
+    """
+    global _pos, _last_move
+    old = _current_position()
+    bounds = CGDisplayBounds(CGMainDisplayID())
+    clock = (bounds.origin.x + bounds.size.width - 30, bounds.origin.y + 10)
+    _post(CGEventCreateMouseEvent(None, kCGEventMouseMoved, clock, kCGMouseButtonLeft))
+    _post(CGEventCreateMouseEvent(None, kCGEventLeftMouseDown, clock, kCGMouseButtonLeft))
+    _post(CGEventCreateMouseEvent(None, kCGEventLeftMouseUp, clock, kCGMouseButtonLeft))
+    _post(CGEventCreateMouseEvent(None, kCGEventMouseMoved, old, kCGMouseButtonLeft))
+    _pos = old
+    _last_move = time.monotonic()
+
+
 def scroll(dx, dy):
     """
     2 fingers: scroll. A scroll event only accepts whole numbers, so we keep the

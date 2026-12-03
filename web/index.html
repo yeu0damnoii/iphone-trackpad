@@ -44,6 +44,7 @@
     -webkit-tap-highlight-color: transparent;
     font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   }
+  #app, #app * { touch-action: none; }   /* belt and braces: no browser gestures anywhere */
   body { background: var(--pad); }
   body.kb { background: var(--deck-bottom); }
 
@@ -111,7 +112,7 @@
     box-shadow: 0 4px 14px rgba(27, 42, 74, .35);
     transition: transform .12s;
   }
-  #mode-btn:active { transform: scale(.92); }
+  #mode-btn:active, #mode-btn.pressed { transform: scale(.92); }
   #mode-icon { display: flex; }
   #mode-icon svg { width: 24px; height: 24px; }
 
@@ -253,6 +254,8 @@
   </div>
   <div id="toast"></div>
   <div id="probe"></div>
+  <!-- Hidden switch used only for the haptic tick on iPhone -->
+  <label id="haptic" aria-hidden="true" style="display:none"><input type="checkbox" switch></label>
 
 <script>
 // =====================================================================
@@ -354,14 +357,26 @@ function showToast(text, color, stay) {
 }
 
 // =====================================================================
-// 4. Trackpad: 1 finger move/tap, 2 fingers scroll/right click,
-//    3 fingers drag, 4 fingers swipe (Spaces, Mission Control, App Exposé)
+// 4. Trackpad gestures (copying the settings of your Mac's trackpad)
+//    1 finger:  move, tap = click, double tap = double click
+//    2 fingers: tap = right click, move = scroll (+ inertia), pinch = zoom,
+//               quick flick left/right = back/forward,
+//               swipe in from the right edge = Notification Center
+//    3 fingers: move = drag (select text, move windows), tap = Look Up
+//    4 fingers: swipe = Spaces / Mission Control / App Exposé, spread = Show Desktop
 // =====================================================================
 const TAP_MAX_MS = 200;     // a tap is shorter than this...
 const TAP_MAX_PX = 10;      // ...and moves less than this
 const DOUBLE_TAP_MS = 300;  // a second tap within this time = double click
 const DRAG_START_PX = 6;    // 3 fingers must move this far before the button goes down
-const SWIPE_PX = 60;        // 4 fingers must move this far to count as a swipe
+const SWIPE_PX = 60;        // distance for 4-finger swipes and the edge swipe
+const SPREAD_RATIO = 1.4;   // 4 fingers 40% further apart = Show Desktop
+const PINCH_STEP = 1.25;    // fingers 25% further apart (or closer) = one zoom step
+const EDGE_PX = 50;         // a 2-finger swipe starting this close to the right edge = Notification Center
+const NAV_MIN_PX = 90;      // 2-finger flick for back/forward: at least this far sideways...
+const NAV_MAX_MS = 350;     // ...and faster than this
+const SWIPE_NAV = true;     // set to false if back/forward happens by accident
+const FRICTION = 0.95;      // inertia: share of speed kept each frame (closer to 1 = glides longer)
 
 let maxFingers = 0;         // most fingers seen in this gesture
 let gestureStart = 0;       // time the first finger touched
@@ -369,7 +384,15 @@ let travel = 0;             // how far the fingers moved in this gesture (px)
 let lastX = 0, lastY = 0;   // last centre point of the fingers
 let lastTapTime = 0;
 let dragging = false;
-let swipeX = 0, swipeY = 0, swipeDone = false;
+// 2-finger state
+let twoMode = null;         // null = not decided yet, then "scroll" | "pinch" | "edge"
+let twoStart = null;        // where/when the 2-finger part started
+let twoTotalX = 0, twoTotalY = 0;
+let pinchRef = 0;           // finger distance at the last zoom step
+let edgeDone = false;
+let samples = [];           // recent scroll movements, to measure the speed for inertia
+// 4-finger state
+let swipeX = 0, swipeY = 0, fourDone = false, fourStartSpread = 0;
 
 // Centre point of all fingers. Following the centre (not touches[0]) means the cursor
 // does not jump when one finger lifts or a new one lands.
@@ -378,19 +401,29 @@ function centre(touches) {
   for (const t of touches) { x += t.clientX; y += t.clientY; }
   return { x: x / touches.length, y: y / touches.length };
 }
-
+// Distance between 2 fingers (pinch)
+function fingerDistance(t) {
+  return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+}
+// Average distance of the fingers from their centre (4-finger spread)
+function spread(touches) {
+  const c = centre(touches);
+  let s = 0;
+  for (const t of touches) s += Math.hypot(t.clientX - c.x, t.clientY - c.y);
+  return s / touches.length;
+}
 // Start measuring from the current fingers (call whenever the finger count changes)
 function reanchor(touches) {
   const c = centre(touches);
   lastX = c.x;
   lastY = c.y;
 }
-
 // Round to 2 decimals: shorter messages, no visible difference
 const r2 = (v) => Math.round(v * 100) / 100;
 
 pad.addEventListener("touchstart", (e) => {
   e.preventDefault();
+  stopInertia();                        // like a real trackpad: touching stops the glide
   // targetTouches = only the fingers on the pad (not a finger resting on the keyboard)
   const t = e.targetTouches;
   if (t.length === e.changedTouches.length) {
@@ -398,11 +431,26 @@ pad.addEventListener("touchstart", (e) => {
     maxFingers = 0;
     travel = 0;
     gestureStart = performance.now();
-    swipeX = 0; swipeY = 0; swipeDone = false;
+    twoStart = null;
+    swipeX = 0; swipeY = 0; fourDone = false;
   }
   maxFingers = Math.max(maxFingers, t.length);
   reanchor(t);
+  if (t.length === 2 && maxFingers === 2) startTwoFingers(t);
+  if (t.length === 4) fourStartSpread = spread(t);
 }, { passive: false });
+
+function startTwoFingers(t) {
+  const c = centre(t);
+  const rect = pad.getBoundingClientRect();
+  twoStart = { x: c.x, y: c.y, dist: fingerDistance(t), time: performance.now(),
+               fromEdge: rect.right - c.x < EDGE_PX };
+  twoMode = null;
+  twoTotalX = 0; twoTotalY = 0;
+  pinchRef = twoStart.dist;
+  edgeDone = false;
+  samples = [];
+}
 
 pad.addEventListener("touchmove", (e) => {
   e.preventDefault();
@@ -421,8 +469,7 @@ pad.addEventListener("touchmove", (e) => {
   } else if (t.length === 1 && maxFingers === 1) {
     send({ type: "move", dx: r2(dx), dy: r2(dy) });
   } else if (t.length === 2 && maxFingers === 2) {
-    // wait until the fingers really move, so a 2-finger tap does not nudge the page
-    if (travel > TAP_MAX_PX) send({ type: "scroll", dx: r2(dx), dy: r2(dy) });
+    twoFingerMove(t, c, dx, dy);
   } else if (t.length === 3 && maxFingers === 3) {
     // only press the button once the fingers move, so a 4th finger landing a bit
     // late (4-finger swipe) does not cause an accidental click
@@ -430,21 +477,107 @@ pad.addEventListener("touchmove", (e) => {
       dragging = true;
       send({ type: "dragstart" });
       send({ type: "drag", dx: r2(dx), dy: r2(dy) });
+      haptic();
     }
-  } else if (t.length === 4 && !swipeDone) {
-    swipeX += dx;
-    swipeY += dy;
-    if (Math.hypot(swipeX, swipeY) > SWIPE_PX) {
-      fourFingerSwipe(swipeX, swipeY);
-      swipeDone = true;                 // one action per swipe
-    }
+  } else if (t.length === 4 && !fourDone) {
+    fourFingerMove(t, dx, dy);
   }
 }, { passive: false });
 
-// macOS 4-finger gestures, done with their keyboard shortcuts (a web page cannot
+// 2 fingers do 3 different things. We wait until the fingers have moved a little,
+// then decide ONCE for the whole gesture:
+//   distance between fingers changes more than the centre moves -> pinch (zoom)
+//   started at the right edge and moving left                    -> Notification Center
+//   otherwise                                                    -> scroll
+function twoFingerMove(t, c, dx, dy) {
+  if (!twoStart) return;
+  const centreMoved = Math.hypot(c.x - twoStart.x, c.y - twoStart.y);
+  const distChange = Math.abs(fingerDistance(t) - twoStart.dist);
+  if (twoMode === null) {
+    if (centreMoved < TAP_MAX_PX && distChange < 16) return;     // too early to tell
+    if (distChange > centreMoved * 1.2) twoMode = "pinch";
+    else if (twoStart.fromEdge && c.x < twoStart.x) twoMode = "edge";
+    else twoMode = "scroll";
+  }
+
+  if (twoMode === "scroll") {
+    send({ type: "scroll", dx: r2(dx), dy: r2(dy) });
+    twoTotalX += dx;
+    twoTotalY += dy;
+    samples.push({ time: performance.now(), dx, dy });
+    if (samples.length > 10) samples.shift();
+  } else if (twoMode === "pinch") {
+    // A web page cannot send a real pinch to macOS, so each step = Cmd + or Cmd -
+    const ratio = fingerDistance(t) / pinchRef;
+    if (ratio > PINCH_STEP || ratio < 1 / PINCH_STEP) {
+      send({ type: "key", name: ratio > 1 ? "equal" : "minus", mods: ["cmd"] });
+      pinchRef = fingerDistance(t);
+    }
+  } else if (twoMode === "edge" && !edgeDone && twoStart.x - c.x > SWIPE_PX) {
+    send({ type: "notification_center" });
+    edgeDone = true;
+    haptic();
+  }
+}
+
+// End of a 2-finger scroll: a quick sideways flick = back/forward, otherwise glide on
+function finishTwoFingerScroll() {
+  const quick = performance.now() - twoStart.time < NAV_MAX_MS;
+  const sideways = Math.abs(twoTotalX) > NAV_MIN_PX && Math.abs(twoTotalY) < Math.abs(twoTotalX) * 0.4;
+  if (SWIPE_NAV && quick && sideways) {
+    // natural scrolling: fingers to the right = Back (Cmd+[), to the left = Forward (Cmd+])
+    send({ type: "key", name: twoTotalX > 0 ? "lbracket" : "rbracket", mods: ["cmd"] });
+    haptic();
+  } else {
+    startInertia();
+  }
+}
+
+// ---- Inertia: after lifting, keep scrolling and slow down a bit every frame ----
+let inertiaId = null;
+function startInertia() {
+  const now = performance.now();
+  const recent = samples.filter((s) => now - s.time < 100);   // only the last 0.1 s counts
+  if (recent.length < 2) return;                               // fingers stopped before lifting
+  const span = Math.max(16, now - recent[0].time);
+  let vx = recent.reduce((sum, s) => sum + s.dx, 0) / span;    // speed in px per ms
+  let vy = recent.reduce((sum, s) => sum + s.dy, 0) / span;
+  if (Math.hypot(vx, vy) < 0.3) return;                        // slow scroll: no glide
+  let last = now;
+  function step(time) {
+    const dt = Math.min(50, time - last);                      // ms since the last frame
+    last = time;
+    const keep = Math.pow(FRICTION, dt / 16.7);                // same feel at 60 or 30 fps
+    vx *= keep;
+    vy *= keep;
+    if (Math.hypot(vx, vy) < 0.02) { inertiaId = null; return; }
+    send({ type: "scroll", dx: r2(vx * dt), dy: r2(vy * dt) });
+    inertiaId = requestAnimationFrame(step);
+  }
+  inertiaId = requestAnimationFrame(step);
+}
+function stopInertia() {
+  if (inertiaId) cancelAnimationFrame(inertiaId);
+  inertiaId = null;
+}
+
+// ---- 4 fingers ----
+function fourFingerMove(t, dx, dy) {
+  swipeX += dx;
+  swipeY += dy;
+  if (Math.hypot(swipeX, swipeY) > SWIPE_PX) {
+    systemSwipe(swipeX, swipeY);
+    fourDone = true;                    // one action per gesture
+  } else if (fourStartSpread > 0 && spread(t) / fourStartSpread > SPREAD_RATIO) {
+    showDesktop();
+    fourDone = true;
+  }
+}
+
+// macOS system gestures, done with their keyboard shortcuts (a web page cannot
 // create real trackpad gestures). These shortcuts are on by default in
 // System Settings > Keyboard > Keyboard Shortcuts > Mission Control.
-function fourFingerSwipe(sx, sy) {
+function systemSwipe(sx, sy) {
   let name;
   if (Math.abs(sx) > Math.abs(sy)) {
     name = sx < 0 ? "right" : "left";   // swipe left = go to the Space on the right (like a Mac)
@@ -452,6 +585,11 @@ function fourFingerSwipe(sx, sy) {
     name = sy < 0 ? "up" : "down";      // up = Mission Control, down = App Exposé
   }
   send({ type: "key", name, mods: ["ctrl"] });
+  haptic();
+}
+function showDesktop() {
+  send({ type: "key", name: "f11", mods: [] });   // F11 = Show Desktop (Mac default)
+  haptic();
 }
 
 function onTouchEnd(e) {
@@ -464,6 +602,7 @@ function onTouchEnd(e) {
   // all fingers lifted: the gesture is over
   if (dragging) { stopDrag(); return; }
   if (e.type === "touchcancel") return;
+  if (maxFingers === 2 && twoMode === "scroll") { finishTwoFingerScroll(); return; }
 
   const isTap = performance.now() - gestureStart < TAP_MAX_MS && travel < TAP_MAX_PX;
   if (!isTap) return;
@@ -472,8 +611,13 @@ function onTouchEnd(e) {
     const count = now - lastTapTime < DOUBLE_TAP_MS ? 2 : 1;
     send({ type: "click", count });
     lastTapTime = count === 2 ? 0 : now;   // a third tap starts a new pair
+    haptic();
   } else if (maxFingers === 2) {
     send({ type: "rightclick" });
+    haptic();
+  } else if (maxFingers === 3) {
+    send({ type: "key", name: "d", mods: ["ctrl", "cmd"] });   // Look Up (Ctrl+Cmd+D)
+    haptic();
   }
 }
 pad.addEventListener("touchend", onTouchEnd, { passive: false });
@@ -485,9 +629,53 @@ function stopDrag() {
   dragging = false;
 }
 
-// Touches on the round button must not reach the trackpad underneath it
-for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
-  dock.addEventListener(type, (e) => e.stopPropagation());
+// ---- The round button ----
+//   tap        = switch trackpad / keyboard
+//   swipe it   = the same as a 4-finger swipe (for iPad, where iPadOS keeps 4-finger swipes)
+//   hold 0.5 s = Show Desktop
+const LONG_PRESS_MS = 500;
+let btn = null;
+dock.addEventListener("touchstart", (e) => {
+  e.stopPropagation();                  // touches on the button must not reach the trackpad
+  e.preventDefault();
+  const t = e.changedTouches[0];
+  modeBtn.classList.add("pressed");
+  btn = { x: t.clientX, y: t.clientY, long: false };
+  btn.timer = setTimeout(() => { btn.long = true; showDesktop(); }, LONG_PRESS_MS);
+}, { passive: false });
+
+dock.addEventListener("touchmove", (e) => {
+  e.stopPropagation();
+  e.preventDefault();
+  if (!btn) return;
+  const t = e.changedTouches[0];
+  if (Math.hypot(t.clientX - btn.x, t.clientY - btn.y) > TAP_MAX_PX) clearTimeout(btn.timer);
+}, { passive: false });
+
+function dockEnd(e) {
+  e.stopPropagation();
+  e.preventDefault();
+  modeBtn.classList.remove("pressed");
+  if (!btn) return;
+  clearTimeout(btn.timer);
+  const t = e.changedTouches[0];
+  const dx = t.clientX - btn.x;
+  const dy = t.clientY - btn.y;
+  const wasLong = btn.long;
+  btn = null;
+  if (wasLong || e.type === "touchcancel") return;
+  if (Math.hypot(dx, dy) < 30) setMode(!keyboardMode);   // tap
+  else systemSwipe(dx, dy);                               // swipe
+}
+dock.addEventListener("touchend", dockEnd, { passive: false });
+dock.addEventListener("touchcancel", dockEnd, { passive: false });
+
+// ---- Haptic tick (experiment) ----
+// Safari has no vibration API, but since iOS 18 toggling a "switch" checkbox makes the
+// phone tick. Clicking its hidden label toggles it. iPads have no vibration motor.
+const hapticLabel = $("haptic");
+function haptic() {
+  try { hapticLabel.click(); } catch (err) { /* not supported: ignore */ }
 }
 
 // =====================================================================
@@ -715,6 +903,7 @@ let keyboardMode = false;
 function setMode(kb) {
   keyboardMode = kb;
   stopDrag();
+  stopInertia();
   document.body.classList.toggle("kb", kb);
   modeIcon.innerHTML = kb ? ICONS.trackpad : ICONS.keyboard;   // the icon shows where you will go
   modeBtn.setAttribute("aria-label", kb ? "Switch to trackpad" : "Switch to keyboard");
@@ -740,9 +929,14 @@ function updateLayout() {
 window.addEventListener("resize", updateLayout);
 window.addEventListener("orientationchange", () => setTimeout(updateLayout, 200));
 
-// Safari extras we never want: pinch-zoom of the page and long-press menus
+// Safari extras we never want: pinch-zoom of the page, long-press menus, double-tap zoom
 document.addEventListener("gesturestart", (e) => e.preventDefault());
 document.addEventListener("contextmenu", (e) => e.preventDefault());
+// Double-tap to zoom (the iPad problem): cancelling every touchend stops Safari from
+// treating two quick taps as "zoom in". Keys still work: they use pointer events,
+// which fire before touchend.
+document.addEventListener("touchend", (e) => e.preventDefault(), { passive: false });
+document.addEventListener("dblclick", (e) => e.preventDefault());
 
 // =====================================================================
 // 8. Start

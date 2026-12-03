@@ -14,6 +14,7 @@ from Quartz import (
     CGEventCreateMouseEvent,
     CGEventCreateScrollWheelEvent,
     CGEventSetIntegerValueField,
+    CGEventSetFlags,
     CGEventPost,
     CGMainDisplayID,
     CGDisplayBounds,
@@ -46,7 +47,13 @@ _scroll_rem_y = 0.0
 
 
 def _post(event):
-    """Send an event into macOS, as if it came from real hardware."""
+    """
+    Send an event into macOS, as if it came from real hardware.
+    Flags are set to 0 on purpose: a modifier left over from an earlier shortcut
+    (e.g. Control from Ctrl+Left) must never ride along, because on a Mac
+    Control + click = right click, and Control + scroll = zoom.
+    """
+    CGEventSetFlags(event, 0)
     CGEventPost(kCGHIDEventTap, event)
 
 

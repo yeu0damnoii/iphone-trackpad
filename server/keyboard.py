@@ -13,7 +13,9 @@ from AppKit import NSEvent
 from Quartz import (
     CGEventCreateKeyboardEvent,
     CGEventSetFlags,
+    CGEventSetType,
     CGEventPost,
+    kCGEventFlagsChanged,
     kCGHIDEventTap,
     kCGEventFlagMaskShift,
     kCGEventFlagMaskControl,
@@ -81,6 +83,19 @@ def _flags_for(name, mods):
     return flags
 
 
+def _release_modifiers():
+    """
+    Tell macOS that no modifier key is held any more (a "flags changed" event
+    with no flags, like letting go of Control on a real keyboard).
+    Without it, Control from Ctrl+Left could stay "on" and turn the next
+    click into a right click.
+    """
+    event = CGEventCreateKeyboardEvent(None, 59, False)   # 59 = Control key
+    CGEventSetType(event, kCGEventFlagsChanged)
+    CGEventSetFlags(event, 0)
+    CGEventPost(kCGHIDEventTap, event)
+
+
 def press_key(name, mods=()):
     """Press and release one key. Example: press_key("c", ["cmd"]) = Cmd+C."""
     code = KEYCODES.get(name)
@@ -91,6 +106,8 @@ def press_key(name, mods=()):
         event = CGEventCreateKeyboardEvent(None, code, is_down)
         CGEventSetFlags(event, flags)     # always set, so an old modifier can never "stick"
         CGEventPost(kCGHIDEventTap, event)
+    if mods:
+        _release_modifiers()              # a shortcut was used: let go of its modifiers
 
 
 def media_key(name):

@@ -115,7 +115,8 @@ def main():
     print()
     if IS_WINDOWS:
         print("  First run on Windows: if a firewall window appears, allow Python on")
-        print("  PRIVATE networks, or the phone cannot connect.")
+        print("  PRIVATE networks, and set this Wi-Fi to Private (Settings > Network &")
+        print("  internet > Wi-Fi > your network), or the phone cannot connect.")
         print()
     print("  Or scan this with the iPhone Camera (it fills in the PIN for you):")
     # The PIN goes after "#": that part of an address is never sent to the server,

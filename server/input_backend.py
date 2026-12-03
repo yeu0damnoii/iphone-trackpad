@@ -33,6 +33,7 @@ if sys.platform == "darwin":
         "spotlight": ("space", ["meta"]),
         "lock_screen": ("q", ["ctrl", "meta"]),
         "screenshot": ("5", ["shift", "meta"]),   # the screenshot toolbar
+        "start_menu": ("space", ["meta"]),        # Windows key tapped alone: Spotlight is the closest
         # display_switch has no Mac shortcut, so it is ignored
     }
 

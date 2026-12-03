@@ -213,6 +213,11 @@ def run_action(name):
         # Windows refuses a fake Win+L, so ask Windows to lock directly
         _user32.LockWorkStation()
         return
+    if name == "start_menu":
+        # the Windows key tapped on its own opens Start
+        _keyboard.press(Key.cmd)
+        _keyboard.release(Key.cmd)
+        return
     shortcut = _SHORTCUTS.get(name)
     if shortcut:
         press_key(*shortcut)

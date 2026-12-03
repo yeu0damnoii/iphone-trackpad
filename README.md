@@ -9,7 +9,7 @@ Use an iPhone or iPad as a wireless trackpad and keyboard for a Mac or a Windows
 | --- | --- | --- |
 | Needs | Python 3 | Python 3 from [python.org](https://www.python.org/downloads/) (tick "Add python.exe to PATH") |
 | Start | Double-click `start.command` | Double-click `start.bat` |
-| First run | Allow Terminal in System Settings > Privacy & Security > Accessibility | Allow Python on **Private** networks when the firewall asks |
+| First run | Allow Terminal in System Settings > Privacy & Security > Accessibility | Allow Python on **Private** networks when the firewall asks, and set the Wi-Fi to Private |
 
 The window shows the address, a 6-digit PIN and a QR code. The first run creates `.venv` and installs the packages.
 

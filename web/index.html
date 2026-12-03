@@ -643,6 +643,7 @@ let edgeDone = false;
 let samples = [];           // recent scroll movements, to measure the speed for inertia
 // 4-finger state
 let swipeX = 0, swipeY = 0, fourDone = false, fourStartSpread = 0;
+let ignoreGesture = false;  // true when the gesture only closed the layout menu
 
 // Centre point of all fingers. Following the centre (not touches[0]) means the cursor
 // does not jump when one finger lifts or a new one lands.
@@ -673,12 +674,14 @@ const r2 = (v) => Math.round(v * 100) / 100;
 
 pad.addEventListener("touchstart", (e) => {
   e.preventDefault();
-  if (menuOpen) closeMenu();            // touching the trackpad closes the layout menu
   stopInertia();                        // like a real trackpad: touching stops the glide
   // targetTouches = only the fingers on the pad (not a finger resting on the keyboard)
   const t = e.targetTouches;
   if (t.length === e.changedTouches.length) {
-    // all fingers are new = a new gesture starts
+    // all fingers are new = a new gesture starts.
+    // If the layout menu is open, this gesture only closes it: no click, no movement.
+    ignoreGesture = menuOpen;
+    if (menuOpen) closeMenu();
     maxFingers = 0;
     travel = 0;
     gestureStart = performance.now();
@@ -706,7 +709,7 @@ function startTwoFingers(t) {
 pad.addEventListener("touchmove", (e) => {
   e.preventDefault();
   const t = e.targetTouches;
-  if (t.length === 0) return;
+  if (t.length === 0 || ignoreGesture) return;
   const c = centre(t);
   const dx = c.x - lastX;
   const dy = c.y - lastY;
@@ -868,6 +871,7 @@ function onTouchEnd(e) {
     return;
   }
   // all fingers lifted: the gesture is over
+  if (ignoreGesture) return;
   if (dragging) { stopDrag(); return; }
   if (e.type === "touchcancel") return;
   if (maxFingers === 2 && twoMode === "scroll") { finishTwoFingerScroll(); return; }
@@ -1204,6 +1208,7 @@ const REPEAT_EVERY_MS = 60;    // then repeat this often
 //   tap twice = locked ("lock", blue outline)
 //   tap again = off
 //   or hold it with one finger and press a key with another, like a real keyboard.
+//   (The Windows key is the exception: tapped alone it opens Start, see modifierUp.)
 const MOD_NAMES = ["shift", "ctrl", "alt", "meta", "fn"];
 const modState = {};    // "off" | "once" | "lock"
 const modHeld = {};     // how many fingers are on this modifier right now
@@ -1226,6 +1231,14 @@ function modifierDown(m) {
 function modifierUp(m) {
   modHeld[m] = Math.max(0, modHeld[m] - 1);
   if (modHeld[m] > 0) return;
+  if (m === "meta" && currentLayout === "win" && !modUsed[m]) {
+    // Like a real Windows keyboard: hold the Windows key + another key for a shortcut,
+    // tap it on its own to open Start (so it never waits for a next key)
+    modState[m] = "off";
+    send({ type: "action", name: "start_menu" });
+    updateKeyStyles();
+    return;
+  }
   if (modUsed[m]) {
     modState[m] = modBefore[m] === "lock" ? "lock" : "off";      // it was held like a real key
   } else {
@@ -1260,7 +1273,7 @@ function messageForKey(id) {
   const fnOn = mods.includes("fn");
   const otherMods = mods.filter((m) => m !== "fn");   // fn is handled here, never sent
 
-  if (fnOn && id in layout.withFn) return { type: "key", name: layout.withFn[id], mods: otherMods };
+  if (fnOn && id in layout.withFn) return { type: "key", name: layout.withFn[id], mods: habitMods(otherMods) };
   if (id in layout.fnRow) return layout.fnRow[id];
   const name = fnOn && layout.fnCombos[id] ? layout.fnCombos[id] : id;
   let finalMods = otherMods;
@@ -1268,13 +1281,23 @@ function messageForKey(id) {
     // Caps Lock only affects letters (and Shift + Caps Lock gives lowercase again)
     finalMods = finalMods.includes("shift") ? finalMods.filter((m) => m !== "shift") : [...finalMods, "shift"];
   }
-  return { type: "key", name, mods: finalMods };
+  return { type: "key", name, mods: habitMods(finalMods) };
+}
+
+// Picked the keyboard of the OTHER system? Then your habits keep working: on the Mac
+// keyboard Cmd+C still copies on a Windows PC (where copy is Ctrl+C), and on the
+// Windows keyboard Ctrl+C still copies on a Mac (where copy is Cmd+C). So Ctrl and
+// Cmd / the Windows key swap places. Same system: nothing changes.
+function habitMods(mods) {
+  const keyboardOS = currentLayout === "win" ? "windows" : "mac";
+  if (!serverOS || keyboardOS === serverOS) return mods;
+  return mods.map((m) => (m === "ctrl" ? "meta" : m === "meta" ? "ctrl" : m));
 }
 
 // Pointer events give every finger its own pointerId, so fast typing with
 // several fingers (and holding Ctrl or Cmd while pressing C) works.
 keyboardEl.addEventListener("pointerdown", (e) => {
-  if (menuOpen) closeMenu();
+  if (menuOpen) { closeMenu(); return; }   // this touch only closes the menu, it types nothing
   const el = e.target.closest(".key");
   if (!el) return;
   e.preventDefault();

@@ -1,58 +1,111 @@
+"""
+ws_server.py - the live channel between the phone and the Mac.
+
+The phone sends small JSON messages, for example {"type": "move", "dx": 3.5, "dy": -1}.
+This server checks every message (never trust data from the network) and turns it
+into a Mac input event using mouse.py and keyboard.py.
+
+Run:  cd ~/Desktop/iphone-trackpad/server && python3 ws_server.py
+"""
 import asyncio
 import json
+import math
+
 import websockets
 
-from mouse import (move_cursor, click, right_click, scroll, type_text, press_key, mouse_down, drag_move, mouse_up)
+from mouse import move_cursor, drag_move, click, right_click, scroll, mouse_down, mouse_up
+from keyboard import press_key, media_key
 
 PORT = 8765
+MAX_DELTA = 500   # ignore any single movement bigger than this (broken or malicious data)
+
+
+def read_delta(msg):
+    """
+    Return (dx, dy) if both are normal, finite numbers, otherwise None.
+    Careful: json.loads accepts NaN and Infinity, and True/False count as int in Python.
+    """
+    dx, dy = msg.get("dx"), msg.get("dy")
+    for v in (dx, dy):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return None
+        if not math.isfinite(v) or abs(v) > MAX_DELTA:
+            return None
+    return dx, dy
+
+
+def read_mods(msg):
+    """Return the modifier list (e.g. ["cmd", "shift"]), keeping only strings."""
+    mods = msg.get("mods", [])
+    if not isinstance(mods, list):
+        return []
+    return [m for m in mods if isinstance(m, str)]
+
+
 async def handler(websocket):
-    """Runs once for every phone that connects."""
-    print("Phone connected")
-    dragging = False
+    """Runs once for every phone that connects. Each loop turn = one message."""
+    print("Phone connected:", websocket.remote_address[0])
+    dragging = False   # True while the left button is held by a 3-finger drag
     try:
         async for message in websocket:
-            msg = json.loads(message)
+            try:
+                msg = json.loads(message)
+            except ValueError:
+                continue                    # not JSON: ignore it
+            if not isinstance(msg, dict):
+                continue
+            kind = msg.get("type")
 
-            if msg["type"] == "move":
-                if isinstance(msg["dx"], (int, float)) and isinstance(msg["dy"], (int, float)):
-                    move_cursor(msg["dx"], msg["dy"])
-            elif msg["type"] == "click":
-                click(msg.get("count", 1))
-            elif msg["type"] == "rightclick":
+            # ---- trackpad ----
+            if kind == "move":
+                delta = read_delta(msg)
+                if delta is not None:
+                    move_cursor(*delta)
+            elif kind == "click":
+                click(2 if msg.get("count") == 2 else 1)
+            elif kind == "rightclick":
                 right_click()
-            elif msg["type"] == "scroll":
-                scroll(msg["dx"], msg["dy"])
-            elif msg["type"] == "text":
-                text = msg.get("text")
-                if isinstance(text, str) and len(text) <= 50:
-                    type_text(text, msg.get("mods", []))
-            elif msg["type"] == "key":
-                press_key(msg.get("name", ""), msg.get("mods", []))
-            elif msg["type"] == "dragstart":
-                mouse_down()
-                dragging = True
-            elif msg["type"] == "drag":
-                if dragging and isinstance(msg["dx"], (int, float)) and isinstance(msg["dy"], (int, float)):
-                    drag_move(msg["dx"], msg["dy"])
-            elif msg["type"] == "dragend":
+            elif kind == "scroll":
+                delta = read_delta(msg)
+                if delta is not None:
+                    scroll(*delta)
+            elif kind == "dragstart":
+                if not dragging:
+                    mouse_down()
+                    dragging = True
+            elif kind == "drag":
+                delta = read_delta(msg)
+                if dragging and delta is not None:
+                    drag_move(*delta)
+            elif kind == "dragend":
                 if dragging:
                     mouse_up()
                     dragging = False
+
+            # ---- keyboard ----
+            elif kind == "key":
+                name = msg.get("name")
+                if isinstance(name, str):
+                    press_key(name, read_mods(msg))   # unknown names are ignored inside
+            elif kind == "media":
+                name = msg.get("name")
+                if isinstance(name, str):
+                    media_key(name)
+    except websockets.exceptions.ConnectionClosed:
+        pass                                # Wi-Fi dropped: not an error, just stop
     finally:
         # If the phone disconnects mid-drag, release the button so the Mac is not stuck.
         if dragging:
             mouse_up()
         print("Phone disconnected")
 
-# TODO 10: import thêm right_click
-# TODO 11: thêm nhánh elif msg["type"] == "rightclick": right_click()
-async def main():
-    # TODO 4: start the server with:
-    #         async with websockets.serve(handler, "0.0.0.0", PORT):
-    #             await asyncio.Future()   # run forever
-    async with websockets.serve(handler, "0.0.0.0", PORT):
-        await asyncio.Future()
 
+async def main():
+    # compression=None: messages are tiny, compressing each one only adds delay.
+    # max_size=4096: refuse huge messages (input validation).
+    async with websockets.serve(handler, "0.0.0.0", PORT, compression=None, max_size=4096):
+        print(f"WebSocket server on port {PORT}. Ctrl+C to stop.")
+        await asyncio.Future()              # run forever
 
 
 if __name__ == "__main__":

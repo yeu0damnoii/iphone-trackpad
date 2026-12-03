@@ -1,258 +1,756 @@
 <!DOCTYPE html>
-<html>
-    <head>
-        <title>hellomtfks</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta charset = "utf-8">
-        <style>
-            #pad {
-                width: 100%;
-                height: 80vh;
-                background-color: lightpink;
-                touch-action: none;
-            }
-            h1, p{
-                padding: 0;
-                margin: 0
-            }
-            .mod.on { background: orange; }
-
-        </style>
-    </head>
-    <body>
-        <h1>
-            a little testing:))
-        </h1>
-        <button id="hello-btn">Say hello</button>
-        <button id="mode-btn">Keyboard</button>
-<input id="kb-input" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"
-       style="position:absolute; opacity:0; width:1px; height:1px;">
-<div id="kb-panel" style="display:none">
-    <div id="mods">
-        <button class="mod" data-mod="cmd">Cmd</button>
-        <button class="mod" data-mod="opt">Opt</button>
-        <button class="mod" data-mod="ctrl">Ctrl</button>
-        <button class="mod" data-mod="shift">Shift</button>
-    </div>
-    <div id="keys">
-        <button class="key" data-key="esc">Esc</button>
-        <button class="key" data-key="tab">Tab</button>
-        <button class="key" data-key="left">←</button>
-        <button class="key" data-key="up">↑</button>
-        <button class="key" data-key="down">↓</button>
-        <button class="key" data-key="right">→</button>
-        <button class="key" data-key="delete">Delete</button>
-        <button class="key" data-key="return">Return</button>
-    </div>
-</div>
-        <p id="status"></p>
-        <div id="pad"></div>
-        <pre id="debug">
-
-        </pre>
-
-
-<script>
-    // --- M3: tap detection ---
-    const TAP_MAX_MS = 200;   // tap must be shorter than this
-    const TAP_MAX_PX = 10;    // tap must move less than this
-    const DOUBLE_TAP_MS = 300;   // second tap must come within this
-    let lastTapTime = 0;
-
-    let touchStartTime = 0;
-    let touchStartX = 0;
-    let touchStartY = 0;
-
-    let maxFingers = 0;
-    let movedPx = 0;
-
-    let lastMidX = 0;
-    let lastMidY = 0;
-
-    let dragging = false;
-
-// TODO 2: write a helper that returns the midpoint 2of the first two touches
-function getMidpoint(touches) {
-    let x = (touches[0].clientX + touches[1].clientX ) /2
-    let y = (touches[0].clientY + touches[1].clientY ) /2
-    return { x: x, y: y };
-}
-
-
-
-    let address = "ws://" + location.hostname + ":8765"
-    const socket = new WebSocket(address)
-    socket.onopen = function () {
-        console.log("connection opened")
-        document.getElementById("status").textContent = 'connected'
-    }
-
-    let btn = document.getElementById("hello-btn")
-    btn.addEventListener('click', function handleclick() {
-        if (socket.readyState === WebSocket.OPEN)
-        socket.send(JSON.stringify({"type":"hello"}))
-    })
-
-  socket.onclose = function () {
-    document.getElementById("status").textContent = 'disconnected'
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- viewport-fit=cover lets the page draw under the notch and the home bar.
+     We keep buttons out of those areas ourselves with env(safe-area-inset-*). -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<!-- These make "Add to Home Screen" open the page full screen, like an app. -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Trackpad">
+<title>Trackpad</title>
+<style>
+  /* ================= Colours and sizes: tweak them here ================= */
+  :root {
+    --pad: #ffd1dc;            /* pastel pink, a little lighter than "lightpink" */
+    --navy: #1b2a4a;           /* round mode button */
+    --green: #34c759;          /* connected */
+    --red: #ff3b30;            /* disconnected */
+    --amber: #ff9f0a;          /* connecting */
+    --deck-top: #e6e7e9;       /* MacBook Air silver. Space Grey: #8a8b8f / #75767a. Gold: #ecdfd2 / #dcc9b8 */
+    --deck-bottom: #d3d4d7;
+    --key-top: #2c2c2f;        /* black keys */
+    --key-bottom: #1d1d1f;
+    --key-text: #f5f5f7;
+    --gap: 4px;                /* space between keys */
+    /* key height grows with the screen, but never below 28px or above 60px */
+    --key-h: clamp(28px, min(calc((100vw - 80px) / 16), 9.5dvh), 60px);
+    --rail: 0px;               /* width of the side rail in landscape (set by JS classes) */
   }
 
-  const pad = document.getElementById("pad");
-  const debug = document.getElementById("debug");
+  /* ================= Page: no zoom, no bounce, no text selection ================= */
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;            /* no rubber-band bounce or pull-to-refresh */
+    touch-action: none;                   /* the browser must not zoom or scroll: we handle touches */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;          /* no long-press popup */
+    -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  }
+  body { background: var(--pad); }
+  body.kb { background: var(--deck-bottom); }
 
-  let lastX = null;
-  let lastY = null;
+  /* #app fills the screen. Column: keyboard (only in keyboard mode) on top, trackpad below. */
+  #app {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+  }
 
-  pad.addEventListener("touchstart", (e) => {
-    if (e.touches.length === 1) {
-        touchStartTime = Date.now(); movedPx = 0; maxFingers = 0;
-    } else if (e.touches.length === 2) {        
-        const mid = getMidpoint(e.touches)
-        lastMidX = mid.x
-        lastMidY = mid.y}
+  /* Landscape on a phone with a notch: keep a rail on the notch side for the button + status. */
+  body.rail-left  { --rail: max(64px, env(safe-area-inset-left)); }
+  body.rail-right { --rail: max(64px, env(safe-area-inset-right)); }
+  body.rail-left  #app { padding-left: var(--rail); }
+  body.rail-right #app { padding-right: var(--rail); }
 
-    maxFingers = Math.max(maxFingers, e.touches.length)
-    const touch = e.touches[0];
-    lastX = touch.clientX
-    lastY = touch.clientY
+  /* ================= Trackpad ================= */
+  #pad-wrap { position: relative; flex: 1; min-height: 0; }
+  #pad { position: absolute; inset: 0; background: var(--pad); }
 
-  }, { passive: false });
+  /* In keyboard mode the pad looks like a MacBook trackpad: inset, rounded, centred */
+  body.kb #pad {
+    inset: 10px 10px calc(env(safe-area-inset-bottom) + 10px);
+    border-radius: 16px;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, .12);
+  }
+  @media (min-width: 700px) and (min-height: 600px) {   /* iPad only: phones in landscape keep a wide pad */
+    body.kb #pad { left: 0; right: 0; margin: 0 auto; width: min(62%, 720px); }
+  }
 
+  /* ================= Round mode button + status dot ================= */
+  #dock {
+    position: absolute;
+    top: calc(env(safe-area-inset-top) + 12px);
+    right: calc(env(safe-area-inset-right) + 12px);
+    z-index: 10;
+  }
+  body.kb #dock { top: 10px; right: 10px; }
 
-  pad.addEventListener("touchmove", (e) => {
-    e.preventDefault();
+  /* In the notch rail the button sits in the middle of the rail */
+  body.rail-left #dock, body.rail-right #dock {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    width: var(--rail);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  body.rail-left #dock  { left: 0; right: auto; }
+  body.rail-right #dock { right: 0; left: auto; }
 
-    const touch = e.touches[0];
-    const dx  = (touch.clientX - lastX)
-    const dy = (touch.clientY - lastY)
-    movedPx += Math.hypot(dx, dy)
+  #mode-btn {
+    position: relative;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--navy);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 4px 14px rgba(27, 42, 74, .35);
+    transition: transform .12s;
+  }
+  #mode-btn:active { transform: scale(.92); }
+  #mode-icon { display: flex; }
+  #mode-icon svg { width: 24px; height: 24px; }
 
-    debug.textContent = `dx: ${dx.toFixed(1)}, dy: ${dy.toFixed(1)}`;    
+  /* The status dot sits on the button like an iOS badge */
+  #status-dot {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--amber);
+    box-shadow: 0 0 0 2.5px #fff;
+  }
+  #status-dot.connected    { background: var(--green); }
+  #status-dot.disconnected { background: var(--red); }
+  #status-dot.connecting   { background: var(--amber); animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
 
-    lastX = touch.clientX
-    lastY = touch.clientY
-        if (socket.readyState === WebSocket.OPEN) {
-        if (e.touches.length === 3 || dragging) {
-            // 3 fingers (or still dragging after one finger lifts): press once, then drag
-            if (!dragging) {
-                dragging = true;
-                socket.send(JSON.stringify({ "type": "dragstart" }))
-            }
-            socket.send(JSON.stringify({ "type": "drag", dx: dx, dy: dy }))
-        } else if (maxFingers === 1) {
-            socket.send(JSON.stringify({ "type": "move", dx: dx, dy: dy }))
-        } else if (e.touches.length === 2) {
-            const mid = getMidpoint(e.touches)
-            const currentX = mid.x
-            const currentY = mid.y
-            const scrollDx = currentX - lastMidX
-            const scrollDy = currentY - lastMidY
-            socket.send(JSON.stringify({ "type": 'scroll', dx: scrollDx, dy: scrollDy }))
-            lastMidX = currentX
-            lastMidY = currentY
-        }
-    }
-        
-        
+  /* Small message pill at the bottom ("Connected to Mac", "Mac not reachable") */
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom) + 18px);
+    transform: translate(-50%, 20px);
+    opacity: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px 8px 12px;
+    border-radius: 999px;
+    background: rgba(27, 42, 74, .92);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+    pointer-events: none;
+    transition: opacity .25s, transform .25s;
+    z-index: 20;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast i { width: 8px; height: 8px; border-radius: 50%; }
 
-  }, { passive: false });
+  /* Invisible helper so JS can measure the notch area */
+  #probe { position: fixed; padding-left: env(safe-area-inset-left); visibility: hidden; pointer-events: none; }
 
+  /* ================= MacBook Air keyboard ================= */
+  #keyboard {
+    display: none;
+    flex: none;
+    padding: calc(env(safe-area-inset-top) + 8px) 10px 10px;
+    background: linear-gradient(var(--deck-top), var(--deck-bottom));
+    box-shadow: 0 1px 0 rgba(0, 0, 0, .08);
+  }
+  body.kb #keyboard { display: block; }
+  body.rail-left #keyboard  { padding-right: 24px; }   /* keep keys away from the rounded corner */
+  body.rail-right #keyboard { padding-left: 24px; }
 
-  pad.addEventListener("touchend", (e) => {
-    e.preventDefault();
-        if (e.touches.length > 0) {
-        // a finger lifted but others remain: re-anchor so the cursor does not jump
-        lastX = e.touches[0].clientX
-        lastY = e.touches[0].clientY
-        return
-    }
+  .row { display: flex; gap: var(--gap); margin-bottom: var(--gap); }
+  .row:last-child { margin-bottom: 0; }
 
-    if (dragging) {
-        if (socket.readyState === WebSocket.OPEN)
-            socket.send(JSON.stringify({ "type": "dragend" }))
-        dragging = false
-        lastX = null
-        lastY = null
-        return
-    }
+  .key {
+    flex: var(--w, 1) 1 0;                 /* width in "key units", set by JS */
+    min-width: 0;
+    height: var(--key-h);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: calc(var(--key-h) * .13);
+    background: linear-gradient(var(--key-top), var(--key-bottom));
+    color: var(--key-text);
+    box-shadow: 0 1px 1px rgba(0, 0, 0, .35), inset 0 .5px 0 rgba(255, 255, 255, .08);
+    font-size: calc(var(--key-h) * .36);
+    line-height: 1;
+    transition: background .06s, transform .06s;
+  }
+  .key.down   { background: #4a4a4e; transform: translateY(1px); }        /* finger on it */
+  .key.active { background: linear-gradient(#5a5a60, #46464b); }          /* modifier on for the next key */
+  .key.locked { box-shadow: inset 0 0 0 2px #0a84ff; }                    /* modifier locked (tapped twice) */
 
-    duration = Date.now()  - touchStartTime
-    isTap = duration < TAP_MAX_MS && movedPx < TAP_MAX_PX
+  .key svg   { width: calc(var(--key-h) * .32); height: calc(var(--key-h) * .32); }
+  .key small { font-size: max(7px, calc(var(--key-h) * .15)); opacity: .7; }
+  .key .two  { display: flex; flex-direction: column; align-items: center;
+               gap: calc(var(--key-h) * .07); font-size: calc(var(--key-h) * .26); }
+  .key .word { position: absolute; bottom: 14%; font-size: max(8px, calc(var(--key-h) * .2)); white-space: nowrap; }
+  .key .word.left  { left: 12%; }
+  .key .word.right { right: 12%; }
+  .key .sym  { position: absolute; top: 13%; right: 12%; font-size: max(9px, calc(var(--key-h) * .24)); }
+  .key .corner { position: absolute; bottom: 12%; left: 12%; display: flex; }
+  .key .corner svg { width: calc(var(--key-h) * .26); height: calc(var(--key-h) * .26); }
+  .key .led  { position: absolute; top: 15%; left: 12%; width: 5px; height: 5px;
+               border-radius: 50%; background: #48484c; }
+  .key.caps-on .led { background: #3ef06a; box-shadow: 0 0 6px #3ef06a; }  /* green light, like the real one */
 
-    if (isTap) {
-        if (socket.readyState === WebSocket.OPEN)
-        if (isTap && maxFingers === 1) {
-            now = Date.now()
-            if (now - lastTapTime < DOUBLE_TAP_MS ) {count = 2}
-            else {count = 1} 
-            socket.send(JSON.stringify({"type":"click", count: count}))
-            if (count === 2) {lastTapTime = 0  }
-            else {lastTapTime = now }
-        } else if (isTap && maxFingers === 2) {
-            socket.send(JSON.stringify({"type": "rightclick" }))
-        }
-        
+  /* Function row: half height, icon with a small "F1" under it */
+  .fnrow .key { height: calc(var(--key-h) * .62); flex-direction: column; gap: 2px; }
+  .fnrow .key svg { width: calc(var(--key-h) * .24); height: calc(var(--key-h) * .24); }
 
-        
+  /* Arrow keys: the inverted T (up and down share one key height) */
+  .arrows {
+    flex: 3 1 0;
+    min-width: 0;
+    height: var(--key-h);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: 1fr 1fr;
+    column-gap: var(--gap);
+    row-gap: 2px;
+  }
+  .arrows .key { height: auto; }
+  .arrows .key svg { width: calc(var(--key-h) * .28); height: calc(var(--key-h) * .28); }
 
+  /* Small screens (phone held upright): hide long words on modifier keys, keep the symbols */
+  @media (max-width: 520px) {
+    .key.has-sym .word, .key .corner { display: none; }
+    .key.has-sym .sym { position: static; font-size: calc(var(--key-h) * .36); }
+  }
+</style>
+</head>
+<body>
+  <div id="app">
+    <!-- Keyboard mode only: the MacBook keyboard. Keys are built by JS from the KEYBOARD layout. -->
+    <div id="keyboard"></div>
 
-    }
+    <!-- The trackpad: full screen in trackpad mode, under the keyboard in keyboard mode -->
+    <div id="pad-wrap">
+      <div id="pad">
+        <!-- Navy round button switches mode. The small dot on it is the connection status. -->
+        <div id="dock">
+          <button id="mode-btn" aria-label="Switch to keyboard">
+            <span id="mode-icon"></span>
+            <span id="status-dot" class="connecting"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="toast"></div>
+  <div id="probe"></div>
 
-    lastX = null;
-    lastY = null;
-  });
+<script>
+// =====================================================================
+// 1. Shortcuts to page elements
+// =====================================================================
+const $ = (id) => document.getElementById(id);
+const pad = $("pad");
+const dock = $("dock");
+const modeBtn = $("mode-btn");
+const modeIcon = $("mode-icon");
+const statusDot = $("status-dot");
+const toast = $("toast");
+const keyboardEl = $("keyboard");
+const probe = $("probe");
 
-// --- M7: keyboard mode ---
-const modeBtn = document.getElementById("mode-btn");
-const kbPanel = document.getElementById("kb-panel");
-const kbInput = document.getElementById("kb-input");
-let keyboardMode = false;
-const activeMods = new Set();
+// =====================================================================
+// 2. Icons: tiny SVG drawings that use the text colour
+// =====================================================================
+function svg(inner, extra = "") {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+    stroke-linecap="round" stroke-linejoin="round" ${extra}>${inner}</svg>`;
+}
+const SPEAKER = '<path d="M4 9.5h3l4.5-4v13L7 14.5H4z" fill="currentColor"/>';
+const ICONS = {
+  keyboard:  svg('<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8" stroke-width="2.2"/>'),
+  trackpad:  svg('<rect x="3" y="4" width="18" height="16" rx="3.5"/><path d="M9.5 7.5v9l2.4-2.2 1.8 3.6 1.7-.85-1.8-3.5h3.3z" fill="currentColor" stroke="none"/>'),
+  sunSmall:  svg('<circle cx="12" cy="12" r="3.2"/><path d="M12 5.5v1M12 17.5v1M5.5 12h1M17.5 12h1M7.4 7.4l.7.7M15.9 15.9l.7.7M7.4 16.6l.7-.7M15.9 8.1l.7-.7"/>'),
+  sunBig:    svg('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'),
+  mission:   svg('<rect x="3" y="4" width="8" height="6" rx="1"/><rect x="13" y="4" width="8" height="6" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/>'),
+  search:    svg('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/>'),
+  mic:       svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>'),
+  moon:      svg('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>'),
+  rewind:    svg('<path d="M11 6l-8 6 8 6zM21 6l-8 6 8 6z" fill="currentColor"/>'),
+  playPause: svg('<path d="M3 6v12l8-6z" fill="currentColor"/><path d="M15 6v12M20 6v12"/>'),
+  forward:   svg('<path d="M3 6l8 6-8 6zM13 6l8 6-8 6z" fill="currentColor"/>'),
+  mute:      svg(SPEAKER + '<path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>'),
+  volDown:   svg(SPEAKER + '<path d="M15 9.5a3.5 3.5 0 0 1 0 5"/>'),
+  volUp:     svg(SPEAKER + '<path d="M15 9.5a3.5 3.5 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10"/>'),
+  touchId:   svg('<circle cx="12" cy="12" r="6.5" stroke-width="1.2" opacity=".45"/>'),
+  globe:     svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/>'),
+};
 
-function sendKb(payload) {
-    if (socket.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ ...payload, mods: [...activeMods] }));
-    activeMods.clear();   // modifiers are "sticky for one key"
-    document.querySelectorAll(".mod").forEach(b => b.classList.remove("on"));
+// =====================================================================
+// 3. Connection to the Mac (with auto-reconnect) + status dot and toast
+// =====================================================================
+let socket = null;
+let retryDelay = 500;     // ms before the next reconnect attempt, doubles up to 5 s
+let retryTimer = null;
+let status = "";
+
+function send(obj) {
+  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(obj));
 }
 
-modeBtn.addEventListener("click", () => {
-    keyboardMode = !keyboardMode;
-    pad.style.display = keyboardMode ? "none" : "block";
-    kbPanel.style.display = keyboardMode ? "block" : "none";
-    if (keyboardMode) kbInput.focus();   // iOS only opens the keyboard from a user tap
-    else kbInput.blur();
+function connect() {
+  clearTimeout(retryTimer);
+  // first attempt: amber pulsing dot. While retrying after a drop we stay red.
+  if (status !== "disconnected") setStatus("connecting");
+  const ws = new WebSocket("ws://" + location.hostname + ":8765");
+  socket = ws;
+  ws.onopen = () => {
+    if (ws !== socket) return;          // an older socket, ignore it
+    retryDelay = 500;
+    setStatus("connected");
+  };
+  ws.onclose = () => {
+    if (ws !== socket) return;
+    stopDrag();
+    setStatus("disconnected");
+    retryTimer = setTimeout(connect, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 5000);
+  };
+  ws.onerror = () => ws.close();        // onclose then schedules the retry
+}
+
+// Coming back to the app (after locking the phone, switching apps): reconnect at once
+document.addEventListener("visibilitychange", () => {
+  const dead = !socket || socket.readyState === WebSocket.CLOSING || socket.readyState === WebSocket.CLOSED;
+  if (document.visibilityState === "visible" && dead) {
+    retryDelay = 500;
+    connect();
+  }
 });
 
-// letters: beforeinput tells us exactly what was typed
-kbInput.addEventListener("beforeinput", (e) => {
-    if (e.inputType === "insertText" && e.data) {
-        sendKb({ type: "text", text: e.data });
-    }
-    e.preventDefault();   // keep the real input empty
-});
+function setStatus(next) {
+  if (next === status) return;          // only react to real changes
+  status = next;
+  statusDot.className = next;
+  if (next === "connected") showToast("Connected to Mac", "var(--green)", false);
+  if (next === "disconnected") showToast("Mac not reachable · retrying…", "var(--red)", true);
+}
 
-// Backspace / Enter on the soft keyboard
-kbInput.addEventListener("keydown", (e) => {
-    if (e.key === "Backspace") { sendKb({ type: "key", name: "delete" }); e.preventDefault(); }
-    if (e.key === "Enter")     { sendKb({ type: "key", name: "return" }); e.preventDefault(); }
-});
+let toastTimer = null;
+function showToast(text, color, stay) {
+  toast.innerHTML = `<i style="background:${color}"></i>${text}`;
+  toast.classList.add("show");
+  clearTimeout(toastTimer);
+  if (!stay) toastTimer = setTimeout(() => toast.classList.remove("show"), 1600);
+}
 
-// special keys + modifiers: use touchstart + preventDefault so the iOS keyboard does not close
-kbPanel.addEventListener("touchstart", (e) => {
-    const btn = e.target.closest("button");
-    if (!btn) return;
-    e.preventDefault();
-    if (btn.dataset.mod) {
-        const m = btn.dataset.mod;
-        if (activeMods.has(m)) { activeMods.delete(m); btn.classList.remove("on"); }
-        else { activeMods.add(m); btn.classList.add("on"); }
-    } else if (btn.dataset.key) {
-        sendKb({ type: "key", name: btn.dataset.key });
-    }
+// =====================================================================
+// 4. Trackpad: 1 finger move/tap, 2 fingers scroll/right click,
+//    3 fingers drag, 4 fingers swipe (Spaces, Mission Control, App Exposé)
+// =====================================================================
+const TAP_MAX_MS = 200;     // a tap is shorter than this...
+const TAP_MAX_PX = 10;      // ...and moves less than this
+const DOUBLE_TAP_MS = 300;  // a second tap within this time = double click
+const DRAG_START_PX = 6;    // 3 fingers must move this far before the button goes down
+const SWIPE_PX = 60;        // 4 fingers must move this far to count as a swipe
+
+let maxFingers = 0;         // most fingers seen in this gesture
+let gestureStart = 0;       // time the first finger touched
+let travel = 0;             // how far the fingers moved in this gesture (px)
+let lastX = 0, lastY = 0;   // last centre point of the fingers
+let lastTapTime = 0;
+let dragging = false;
+let swipeX = 0, swipeY = 0, swipeDone = false;
+
+// Centre point of all fingers. Following the centre (not touches[0]) means the cursor
+// does not jump when one finger lifts or a new one lands.
+function centre(touches) {
+  let x = 0, y = 0;
+  for (const t of touches) { x += t.clientX; y += t.clientY; }
+  return { x: x / touches.length, y: y / touches.length };
+}
+
+// Start measuring from the current fingers (call whenever the finger count changes)
+function reanchor(touches) {
+  const c = centre(touches);
+  lastX = c.x;
+  lastY = c.y;
+}
+
+// Round to 2 decimals: shorter messages, no visible difference
+const r2 = (v) => Math.round(v * 100) / 100;
+
+pad.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+  // targetTouches = only the fingers on the pad (not a finger resting on the keyboard)
+  const t = e.targetTouches;
+  if (t.length === e.changedTouches.length) {
+    // all fingers are new = a new gesture starts
+    maxFingers = 0;
+    travel = 0;
+    gestureStart = performance.now();
+    swipeX = 0; swipeY = 0; swipeDone = false;
+  }
+  maxFingers = Math.max(maxFingers, t.length);
+  reanchor(t);
 }, { passive: false });
 
+pad.addEventListener("touchmove", (e) => {
+  e.preventDefault();
+  const t = e.targetTouches;
+  if (t.length === 0) return;
+  const c = centre(t);
+  const dx = c.x - lastX;
+  const dy = c.y - lastY;
+  lastX = c.x;
+  lastY = c.y;
+  travel += Math.hypot(dx, dy);
 
+  if (dragging) {
+    // keep dragging until every finger is lifted, even if one finger lifts early
+    send({ type: "drag", dx: r2(dx), dy: r2(dy) });
+  } else if (t.length === 1 && maxFingers === 1) {
+    send({ type: "move", dx: r2(dx), dy: r2(dy) });
+  } else if (t.length === 2 && maxFingers === 2) {
+    // wait until the fingers really move, so a 2-finger tap does not nudge the page
+    if (travel > TAP_MAX_PX) send({ type: "scroll", dx: r2(dx), dy: r2(dy) });
+  } else if (t.length === 3 && maxFingers === 3) {
+    // only press the button once the fingers move, so a 4th finger landing a bit
+    // late (4-finger swipe) does not cause an accidental click
+    if (travel > DRAG_START_PX) {
+      dragging = true;
+      send({ type: "dragstart" });
+      send({ type: "drag", dx: r2(dx), dy: r2(dy) });
+    }
+  } else if (t.length === 4 && !swipeDone) {
+    swipeX += dx;
+    swipeY += dy;
+    if (Math.hypot(swipeX, swipeY) > SWIPE_PX) {
+      fourFingerSwipe(swipeX, swipeY);
+      swipeDone = true;                 // one action per swipe
+    }
+  }
+}, { passive: false });
+
+// macOS 4-finger gestures, done with their keyboard shortcuts (a web page cannot
+// create real trackpad gestures). These shortcuts are on by default in
+// System Settings > Keyboard > Keyboard Shortcuts > Mission Control.
+function fourFingerSwipe(sx, sy) {
+  let name;
+  if (Math.abs(sx) > Math.abs(sy)) {
+    name = sx < 0 ? "right" : "left";   // swipe left = go to the Space on the right (like a Mac)
+  } else {
+    name = sy < 0 ? "up" : "down";      // up = Mission Control, down = App Exposé
+  }
+  send({ type: "key", name, mods: ["ctrl"] });
+}
+
+function onTouchEnd(e) {
+  e.preventDefault();
+  const t = e.targetTouches;
+  if (t.length > 0) {                   // some fingers still down: keep the gesture going
+    reanchor(t);
+    return;
+  }
+  // all fingers lifted: the gesture is over
+  if (dragging) { stopDrag(); return; }
+  if (e.type === "touchcancel") return;
+
+  const isTap = performance.now() - gestureStart < TAP_MAX_MS && travel < TAP_MAX_PX;
+  if (!isTap) return;
+  if (maxFingers === 1) {
+    const now = performance.now();
+    const count = now - lastTapTime < DOUBLE_TAP_MS ? 2 : 1;
+    send({ type: "click", count });
+    lastTapTime = count === 2 ? 0 : now;   // a third tap starts a new pair
+  } else if (maxFingers === 2) {
+    send({ type: "rightclick" });
+  }
+}
+pad.addEventListener("touchend", onTouchEnd, { passive: false });
+pad.addEventListener("touchcancel", onTouchEnd, { passive: false });
+
+function stopDrag() {
+  if (!dragging) return;
+  send({ type: "dragend" });
+  dragging = false;
+}
+
+// Touches on the round button must not reach the trackpad underneath it
+for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
+  dock.addEventListener(type, (e) => e.stopPropagation());
+}
+
+// =====================================================================
+// 5. MacBook Air M1 keyboard: layout data -> keys on screen
+// =====================================================================
+// Little helpers that describe one key. w = width in key units (a letter = 1).
+const letter = (ch) => ({ id: ch, label: ch.toUpperCase() });
+const symbol = (id, base, shifted) => ({ id, two: [shifted, base] });
+const word = (id, text, w, side, more = {}) => ({ id, word: text, w, side, ...more });
+const fkey = (n, icon) => ({ id: "f" + n, icon, small: "F" + n });
+
+// Every row adds up to 14.5 units, like the real keyboard
+const KEYBOARD = [
+  [ word("esc", "esc", 1.5, "left"),
+    fkey(1, "sunSmall"), fkey(2, "sunBig"), fkey(3, "mission"), fkey(4, "search"),
+    fkey(5, "mic"), fkey(6, "moon"), fkey(7, "rewind"), fkey(8, "playPause"),
+    fkey(9, "forward"), fkey(10, "mute"), fkey(11, "volDown"), fkey(12, "volUp"),
+    { id: "touchid", icon: "touchId" } ],
+  [ symbol("grave", "`", "~"), symbol("1", "1", "!"), symbol("2", "2", "@"), symbol("3", "3", "#"),
+    symbol("4", "4", "$"), symbol("5", "5", "%"), symbol("6", "6", "^"), symbol("7", "7", "&"),
+    symbol("8", "8", "*"), symbol("9", "9", "("), symbol("0", "0", ")"), symbol("minus", "-", "_"),
+    symbol("equal", "=", "+"), word("delete", "delete", 1.5, "right") ],
+  [ word("tab", "tab", 1.5, "left"), ...[..."qwertyuiop"].map(letter),
+    symbol("lbracket", "[", "{"), symbol("rbracket", "]", "}"), symbol("backslash", "\\", "|") ],
+  [ word("caps", "caps lock", 1.8, "left"), ...[..."asdfghjkl"].map(letter),
+    symbol("semicolon", ";", ":"), symbol("quote", "'", '"'), word("return", "return", 1.7, "right") ],
+  [ word("shift", "shift", 2.3, "left", { mod: "shift" }), ...[..."zxcvbnm"].map(letter),
+    symbol("comma", ",", "<"), symbol("period", ".", ">"), symbol("slash", "/", "?"),
+    word("shift", "shift", 2.2, "right", { mod: "shift" }) ],
+  [ { id: "fn", mod: "fn", sym: "fn", corner: "globe" },
+    word("ctrl", "control", 1, "left", { mod: "ctrl", sym: "⌃" }),
+    word("opt", "option", 1, "left", { mod: "opt", sym: "⌥" }),
+    word("cmd", "command", 1.25, "left", { mod: "cmd", sym: "⌘" }),
+    { id: "space", w: 5 },
+    word("cmd", "command", 1.25, "right", { mod: "cmd", sym: "⌘" }),
+    word("opt", "option", 1, "right", { mod: "opt", sym: "⌥" }),
+    "arrows" ],
+];
+
+// Make text safe to put inside HTML ("<" and "&" are keys on the keyboard!)
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function buildKey(k) {
+  const el = document.createElement("div");
+  el.className = "key";
+  el.dataset.id = k.id;
+  if (k.mod) el.dataset.mod = k.mod;
+  el.style.setProperty("--w", k.w || 1);
+  let html = "";
+  if (k.label) html += esc(k.label);
+  if (k.two) html += `<span class="two"><span>${esc(k.two[0])}</span><span>${esc(k.two[1])}</span></span>`;
+  if (k.icon) html += ICONS[k.icon];
+  if (k.small) html += `<small>${k.small}</small>`;
+  if (k.word) html += `<span class="word ${k.side}">${k.word}</span>`;
+  if (k.sym) { html += `<span class="sym">${k.sym}</span>`; el.classList.add("has-sym"); }
+  if (k.corner) html += `<span class="corner">${ICONS[k.corner]}</span>`;
+  if (k.id === "caps") html += '<span class="led"></span>';
+  el.innerHTML = html;
+  return el;
+}
+
+function buildArrows() {
+  const box = document.createElement("div");
+  box.className = "arrows";
+  const place = { up: "1 / 2", left: "2 / 1", down: "2 / 2", right: "2 / 3" };  // "row / column"
+  const turn = { up: 0, right: 90, down: 180, left: 270 };
+  for (const dir of ["up", "left", "down", "right"]) {
+    const el = buildKey({ id: dir });
+    el.style.gridArea = place[dir];
+    el.innerHTML = svg('<path d="M12 7l6 9H6z" fill="currentColor" stroke="none"/>',
+                       `style="transform: rotate(${turn[dir]}deg)"`);
+    box.appendChild(el);
+  }
+  return box;
+}
+
+function buildKeyboard() {
+  KEYBOARD.forEach((row, i) => {
+    const rowEl = document.createElement("div");
+    rowEl.className = i === 0 ? "row fnrow" : "row";
+    for (const k of row) rowEl.appendChild(k === "arrows" ? buildArrows() : buildKey(k));
+    keyboardEl.appendChild(rowEl);
+  });
+}
+
+// =====================================================================
+// 6. Keyboard behaviour
+// =====================================================================
+// Function row without fn = special actions (like a real Mac). With fn = real F1..F12.
+const FUNCTION_ROW = {
+  f1: { type: "media", name: "brightness_down" },
+  f2: { type: "media", name: "brightness_up" },
+  f3: { type: "key", name: "up", mods: ["ctrl"] },        // Mission Control
+  f4: { type: "key", name: "space", mods: ["cmd"] },      // Spotlight
+  f5: { type: "key", name: "f5", mods: [] },              // Dictation can't be faked: plain F5
+  f6: { type: "key", name: "f6", mods: [] },              // Do Not Disturb can't be faked: plain F6
+  f7: { type: "media", name: "previous" },
+  f8: { type: "media", name: "play" },
+  f9: { type: "media", name: "next" },
+  f10: { type: "media", name: "mute" },
+  f11: { type: "media", name: "volume_down" },
+  f12: { type: "media", name: "volume_up" },
+  touchid: { type: "key", name: "q", mods: ["ctrl", "cmd"] },   // Lock Screen
+};
+// fn + key, like a Mac: fn+delete = forward delete, fn+arrows = Home/End/Page Up/Page Down
+const FN_COMBOS = { delete: "forwarddelete", left: "home", right: "end", up: "pageup", down: "pagedown" };
+// Keys that should NOT repeat when held down
+const NO_REPEAT = new Set(["esc", "touchid", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10"]);
+const REPEAT_DELAY_MS = 400;   // hold this long before repeating starts
+const REPEAT_EVERY_MS = 60;    // then repeat this often
+
+// Modifiers work like a Mac with Sticky Keys:
+//   tap once  = on for the next key ("once")
+//   tap twice = locked ("lock", blue outline)
+//   tap again = off
+//   or hold it with one finger and press a key with another, like a real keyboard.
+const MOD_NAMES = ["shift", "ctrl", "opt", "cmd", "fn"];
+const modState = {};    // "off" | "once" | "lock"
+const modHeld = {};     // how many fingers are on this modifier right now
+const modUsed = {};     // was a key pressed while the modifier was held?
+const modBefore = {};   // state before the finger went down
+for (const m of MOD_NAMES) { modState[m] = "off"; modHeld[m] = 0; }
+let capsOn = false;
+const pressed = new Map();   // pointerId -> { el, timer }, one entry per finger
+
+function activeMods() {
+  return MOD_NAMES.filter((m) => modHeld[m] > 0 || modState[m] !== "off");
+}
+
+function modifierDown(m) {
+  if (modHeld[m] === 0) { modBefore[m] = modState[m]; modUsed[m] = false; }
+  modHeld[m]++;
+  updateKeyStyles();
+}
+
+function modifierUp(m) {
+  modHeld[m] = Math.max(0, modHeld[m] - 1);
+  if (modHeld[m] > 0) return;
+  if (modUsed[m]) {
+    modState[m] = modBefore[m] === "lock" ? "lock" : "off";      // it was held like a real key
+  } else {
+    modState[m] = { off: "once", once: "lock", lock: "off" }[modBefore[m]];  // it was tapped
+  }
+  updateKeyStyles();
+}
+
+// After a normal key: "once" modifiers switch off, held modifiers remember they were used
+function useUpModifiers() {
+  for (const m of MOD_NAMES) {
+    if (modHeld[m] > 0) modUsed[m] = true;
+    else if (modState[m] === "once") modState[m] = "off";
+  }
+  updateKeyStyles();
+}
+
+function updateKeyStyles() {
+  keyboardEl.querySelectorAll(".key[data-mod]").forEach((el) => {
+    const m = el.dataset.mod;
+    el.classList.toggle("active", modHeld[m] > 0 || modState[m] !== "off");
+    el.classList.toggle("locked", modState[m] === "lock");
+  });
+  keyboardEl.querySelector('[data-id="caps"]').classList.toggle("caps-on", capsOn);
+}
+
+// Turn a key id into the message for the Mac
+function messageForKey(id) {
+  const mods = activeMods();
+  const fnOn = mods.includes("fn");
+  const otherMods = mods.filter((m) => m !== "fn");   // fn is handled here, never sent
+
+  if (id in FUNCTION_ROW) {
+    if (fnOn && id !== "touchid") return { type: "key", name: id, mods: otherMods };
+    return FUNCTION_ROW[id];
+  }
+  const name = fnOn && FN_COMBOS[id] ? FN_COMBOS[id] : id;
+  let finalMods = otherMods;
+  if (capsOn && /^[a-z]$/.test(id)) {
+    // Caps Lock only affects letters (and Shift + Caps Lock gives lowercase again)
+    finalMods = finalMods.includes("shift") ? finalMods.filter((m) => m !== "shift") : [...finalMods, "shift"];
+  }
+  return { type: "key", name, mods: finalMods };
+}
+
+// Pointer events give every finger its own pointerId, so fast typing with
+// several fingers (and holding Cmd while pressing C) works.
+keyboardEl.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest(".key");
+  if (!el) return;
+  e.preventDefault();
+  el.classList.add("down");
+  const entry = { el, timer: null };
+  pressed.set(e.pointerId, entry);
+
+  if (el.dataset.mod) { modifierDown(el.dataset.mod); return; }
+  if (el.dataset.id === "caps") { capsOn = !capsOn; updateKeyStyles(); return; }
+
+  const msg = messageForKey(el.dataset.id);
+  send(msg);
+  useUpModifiers();
+  if (!NO_REPEAT.has(el.dataset.id)) {
+    // hold to repeat (handy for delete and arrows). The same message is resent.
+    entry.timer = setTimeout(function repeat() {
+      send(msg);
+      entry.timer = setTimeout(repeat, REPEAT_EVERY_MS);
+    }, REPEAT_DELAY_MS);
+  }
+});
+
+function releaseKey(e) {
+  const entry = pressed.get(e.pointerId);
+  if (!entry) return;
+  pressed.delete(e.pointerId);
+  clearTimeout(entry.timer);
+  entry.el.classList.remove("down");
+  if (entry.el.dataset.mod) modifierUp(entry.el.dataset.mod);
+}
+keyboardEl.addEventListener("pointerup", releaseKey);
+keyboardEl.addEventListener("pointercancel", releaseKey);
+
+// =====================================================================
+// 7. Mode switch (trackpad <-> keyboard) and landscape layout
+// =====================================================================
+let keyboardMode = false;
+
+function setMode(kb) {
+  keyboardMode = kb;
+  stopDrag();
+  document.body.classList.toggle("kb", kb);
+  modeIcon.innerHTML = kb ? ICONS.trackpad : ICONS.keyboard;   // the icon shows where you will go
+  modeBtn.setAttribute("aria-label", kb ? "Switch to trackpad" : "Switch to keyboard");
+}
+modeBtn.addEventListener("click", () => setMode(!keyboardMode));
+
+// In landscape, iPhones with a notch / Dynamic Island have an awkward strip on one side.
+// We find that side and put the button + status there (body.rail-left / rail-right).
+function updateLayout() {
+  const landscape = window.innerWidth > window.innerHeight;
+  const notchInset = parseFloat(getComputedStyle(probe).paddingLeft) || 0;
+  let side = null;
+  if (landscape && notchInset > 20) {            // 0 on iPads and phones without a notch
+    // window.orientation: 90 = turned left (notch on the left), -90 = turned right
+    const angle = typeof window.orientation === "number"
+      ? window.orientation
+      : (screen.orientation ? screen.orientation.angle : 90);
+    side = angle === 90 ? "left" : "right";      // wrong side on your phone? swap "left" and "right"
+  }
+  document.body.classList.toggle("rail-left", side === "left");
+  document.body.classList.toggle("rail-right", side === "right");
+}
+window.addEventListener("resize", updateLayout);
+window.addEventListener("orientationchange", () => setTimeout(updateLayout, 200));
+
+// Safari extras we never want: pinch-zoom of the page and long-press menus
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// =====================================================================
+// 8. Start
+// =====================================================================
+buildKeyboard();
+setMode(false);
+updateLayout();
+connect();
 </script>
-    </body>
+</body>
 </html>

@@ -1,182 +1,175 @@
-from Quartz import(
-    CGEventCreate, 
-    CGEventGetLocation, 
+"""
+mouse.py - controls the Mac pointer: move, click, right click, scroll, drag.
+
+How it works: every function builds a Quartz CGEvent (a "fake" input event)
+and posts it at the HID level, so macOS treats it exactly like input from a
+real trackpad or mouse.
+"""
+import math
+import time
+
+from Quartz import (
+    CGEventCreate,
+    CGEventGetLocation,
     CGEventCreateMouseEvent,
-    CGEventPost, 
-    kCGEventMouseMoved, 
-    kCGHIDEventTap, 
-    kCGMouseButtonLeft,
-    CGMainDisplayID, 
-    CGDisplayPixelsWide, 
-    CGDisplayPixelsHigh,
-    CGEventSetIntegerValueField, kCGMouseEventClickState,
-    kCGEventLeftMouseDown, kCGEventLeftMouseUp, kCGMouseButtonLeft, kCGHIDEventTap,
-    kCGEventRightMouseDown, kCGEventRightMouseUp, kCGMouseButtonRight,
     CGEventCreateScrollWheelEvent,
+    CGEventSetIntegerValueField,
+    CGEventPost,
+    CGMainDisplayID,
+    CGDisplayBounds,
+    kCGHIDEventTap,
+    kCGEventMouseMoved,
+    kCGEventLeftMouseDown,
+    kCGEventLeftMouseUp,
+    kCGEventLeftMouseDragged,
+    kCGEventRightMouseDown,
+    kCGEventRightMouseUp,
+    kCGMouseButtonLeft,
+    kCGMouseButtonRight,
+    kCGMouseEventClickState,
     kCGScrollEventUnitPixel,
-    CGEventCreateKeyboardEvent, CGEventKeyboardSetUnicodeString, CGEventSetFlags,
-    kCGEventFlagMaskCommand, kCGEventFlagMaskAlternate,
-    kCGEventFlagMaskControl, kCGEventFlagMaskShift,
-    kCGEventLeftMouseDragged
 )
 
-import math
+# ---------------- Tuning (change these, then restart the server) ----------------
+SPEED = 1.0          # base speed: 1.0 means 1 phone pixel = 1 Mac point
+ACCEL = 0.1          # extra speed when the finger moves fast (pointer acceleration)
+MAX_FACTOR = 4.0     # upper limit for the multiplier, so a flick never "teleports" the cursor
+SCROLL_SPEED = 1.5   # scroll multiplier
+SCROLL_SIGN = 1      # flip to -1 if the scroll direction feels wrong
+RESYNC_AFTER = 0.15  # seconds without phone movement before we re-read the real cursor position
 
-# TODO 1: ở đầu file, tạo hằng số SPEED = 1.0
-speed = 1.0
-acc = 0.1
-SCROLL_SPEED = 1.5   # multiplier, start here and adjust
-SCROLL_SIGN = 1      # flip to -1 if the direction feels wrong
+# ---------------- Internal state ----------------
+_pos = None          # where WE think the cursor is, as floats. None = ask macOS.
+_last_move = 0.0     # time of our last move (time.monotonic())
+_scroll_rem_x = 0.0  # leftover fractions of a scroll pixel (see scroll())
+_scroll_rem_y = 0.0
 
-_rem_x = 0.0
-_rem_y = 0.0
 
-def scroll(dx, dy):
-    global _rem_x, _rem_y
-    total_x = dx * SCROLL_SPEED * SCROLL_SIGN + _rem_x  
-    total_y = dy * SCROLL_SPEED * SCROLL_SIGN + _rem_y  
-
-    whole_x = int(total_x) 
-    whole_y = int(total_y)
-    _rem_x = total_x - whole_x
-    _rem_y = total_y - whole_y
-    if whole_x == 0 and whole_y ==0:
-        return
-    
-
-    event = CGEventCreateScrollWheelEvent(None, kCGScrollEventUnitPixel, 2, whole_y, whole_x)
+def _post(event):
+    """Send an event into macOS, as if it came from real hardware."""
     CGEventPost(kCGHIDEventTap, event)
-    # note the order: wheel1 = vertical (y), wheel2 = horizontal (x)
-
-def right_click():
-    # TODO 9: giống click(), nhưng dùng kCGEventRightMouseDown / kCGEventRightMouseUp
-    #         và kCGMouseButtonRight. Không cần click state vì chuột phải không có double.
-    pos = CGEventGetLocation(CGEventCreate(None))
-    down = CGEventCreateMouseEvent(None, kCGEventRightMouseDown, pos, kCGMouseButtonRight)
-    up = CGEventCreateMouseEvent(None, kCGEventRightMouseUp, pos, kCGMouseButtonRight)
-    CGEventPost(kCGHIDEventTap, down)
-    CGEventPost(kCGHIDEventTap, up)
-
-
-def click(count=1):
-    # TODO 1: lấy vị trí con trỏ hiện tại:
-    pos = CGEventGetLocation(CGEventCreate(None))
-    # TODO 2: tạo sự kiện nhấn xuống:
-    down = CGEventCreateMouseEvent(None, kCGEventLeftMouseDown, pos, kCGMouseButtonLeft)
-    # TODO 3: tạo sự kiện nhả ra (giống TODO 2 nhưng dùng kCGEventLeftMouseUp)
-    up = CGEventCreateMouseEvent(None, kCGEventLeftMouseUp, pos, kCGMouseButtonLeft)
-    # TODO 4: gửi cả hai vào hệ thống, down trước rồi up:
-    CGEventSetIntegerValueField(down, kCGMouseEventClickState, count)
-    CGEventSetIntegerValueField(up,   kCGMouseEventClickState, count)
-    CGEventPost(kCGHIDEventTap, down)
-    CGEventPost(kCGHIDEventTap, up)
-
-
-def apply_acceleration(dx, dy):
-    # TODO 4: tính magnitude bằng math.hypot(dx, dy)
-    mag = math.hypot(dx, dy)
-    # TODO 5: tính factor theo công thức trên, giới hạn bằng MAX_FACTOR
-    factor = speed * (1 + acc * mag)
-    # TODO 6: return dx * factor, dy * factor
-    return (dx * factor, dy * factor)
 
 
 def get_cursor_position():
-    # TODO 2: tạo một event rỗng bằng CGEventCreate(None),
-    #         rồi lấy vị trí bằng CGEventGetLocation(event).
-    #         Kết quả có .x và .y. Return (x, y).
-    event = CGEventCreate(None)
-    loc = CGEventGetLocation(event)
-    return (loc.x,loc.y)
+    """Ask macOS where the cursor is right now. Returns (x, y)."""
+    loc = CGEventGetLocation(CGEventCreate(None))
+    return loc.x, loc.y
+
+
+def _current_position():
+    """
+    Where the cursor is, from our point of view.
+
+    Why not always ask macOS? Posted events are handled a few milliseconds later.
+    When Wi-Fi delivers several messages at once, we post a move and ask
+    "where is the cursor?" straight away, and macOS can still answer with the
+    OLD position. The next move then starts from the wrong place and part of the
+    movement is lost, which feels jerky. So while the phone is moving the cursor
+    we trust our own copy (_pos), and only re-read the real position after a short
+    pause (in case you used the Mac's own trackpad in between).
+    """
+    global _pos
+    if _pos is None or time.monotonic() - _last_move > RESYNC_AFTER:
+        _pos = get_cursor_position()
+    return _pos
+
+
+def _clamp_to_main_display(x, y):
+    """Keep (x, y) inside the main display so the cursor cannot leave the screen."""
+    bounds = CGDisplayBounds(CGMainDisplayID())
+    left, top = bounds.origin.x, bounds.origin.y
+    right = left + bounds.size.width - 1
+    bottom = top + bounds.size.height - 1
+    return max(left, min(x, right)), max(top, min(y, bottom))
+
+
+def apply_acceleration(dx, dy):
+    """
+    Pointer acceleration: a fast finger gets a bigger multiplier, a slow finger
+    stays precise. The phone sends one message per screen frame (about 16 ms),
+    so the length of (dx, dy) is a good stand-in for finger speed.
+    """
+    magnitude = math.hypot(dx, dy)
+    factor = SPEED * min(1 + ACCEL * magnitude, MAX_FACTOR)
+    return dx * factor, dy * factor
+
+
+def _move(dx, dy, event_type):
+    """Shared code for a normal move and a drag move."""
+    global _pos, _last_move
+    x, y = _current_position()
+    dx, dy = apply_acceleration(dx, dy)
+    x, y = _clamp_to_main_display(x + dx, y + dy)
+    _pos = (x, y)
+    _last_move = time.monotonic()
+    _post(CGEventCreateMouseEvent(None, event_type, (x, y), kCGMouseButtonLeft))
 
 
 def move_cursor(dx, dy):
-    # TODO 3: lấy vị trí hiện tại, cộng dx, dy
-    # TODO 4: giới hạn x trong [0, chiều rộng màn hình - 1], y tương tự
-    #         (chiều rộng/cao lấy từ CGDisplayPixelsWide/High của CGMainDisplayID())
-    # TODO 5: tạo event: CGEventCreateMouseEvent(None, kCGEventMouseMoved, (x, y), kCGMouseButtonLeft)
-    # TODO 6: gửi event: CGEventPost(kCGHIDEventTap, event)
-    x, y = get_cursor_position()
-    (dx, dy) = apply_acceleration(dx, dy)
-
-
-    main_display = CGMainDisplayID()
-    screen_width = CGDisplayPixelsWide(main_display)
-    screen_height = CGDisplayPixelsHigh(main_display)
-    x = max(0, min(x + dx, screen_width - 1))
-    y = max(0, min(y + dy, screen_height - 1))
-    event = CGEventCreateMouseEvent(None, kCGEventMouseMoved, (x, y), kCGMouseButtonLeft)
-    CGEventPost(kCGHIDEventTap, event)
-
-# --- M7: keyboard ---
-KEYCODES = {
-    "esc": 53, "tab": 48, "return": 36, "delete": 51,
-    "left": 123, "right": 124, "down": 125, "up": 126,
-    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
-    "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32,
-    "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46,
-    "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25, "0": 29,
-}
-MOD_FLAGS = {
-    "cmd": kCGEventFlagMaskCommand, "opt": kCGEventFlagMaskAlternate,
-    "ctrl": kCGEventFlagMaskControl, "shift": kCGEventFlagMaskShift,
-}
-
-def _flags(mods):
-    flags = 0
-    for m in mods:
-        flags |= MOD_FLAGS.get(m, 0)
-    return flags
-
-def press_key(name, mods=()):
-    """Press a physical key by name (e.g. 'esc', 'c') with optional modifiers."""
-    code = KEYCODES.get(name)
-    if code is None:
-        return
-    flags = _flags(mods)
-    down = CGEventCreateKeyboardEvent(None, code, True)
-    up = CGEventCreateKeyboardEvent(None, code, False)
-    CGEventSetFlags(down, flags)
-    CGEventSetFlags(up, flags)
-    CGEventPost(kCGHIDEventTap, down)
-    CGEventPost(kCGHIDEventTap, up)
-
-def type_text(text, mods=()):
-    """Plain text -> send the characters. With modifiers -> treat as a shortcut (Cmd+C)."""
-    if mods:
-        press_key(text.lower(), mods)
-        return
-    for ch in text:
-        down = CGEventCreateKeyboardEvent(None, 0, True)
-        up = CGEventCreateKeyboardEvent(None, 0, False)
-        CGEventKeyboardSetUnicodeString(down, len(ch), ch)
-        CGEventKeyboardSetUnicodeString(up, len(ch), ch)
-        CGEventPost(kCGHIDEventTap, down)
-        CGEventPost(kCGHIDEventTap, up)
-
-# --- M5: drag ---
-def mouse_down():
-    pos = CGEventGetLocation(CGEventCreate(None))
-    event = CGEventCreateMouseEvent(None, kCGEventLeftMouseDown, pos, kCGMouseButtonLeft)
-    CGEventPost(kCGHIDEventTap, event)
+    """1 finger: move the cursor (no button held)."""
+    _move(dx, dy, kCGEventMouseMoved)
 
 
 def drag_move(dx, dy):
-    # Same as move_cursor, but the event type is "Dragged" because the button is held down.
-    x, y = get_cursor_position()
-    dx, dy = apply_acceleration(dx, dy)
-    main_display = CGMainDisplayID()
-    x = max(0, min(x + dx, CGDisplayPixelsWide(main_display) - 1))
-    y = max(0, min(y + dy, CGDisplayPixelsHigh(main_display) - 1))
-    event = CGEventCreateMouseEvent(None, kCGEventLeftMouseDragged, (x, y), kCGMouseButtonLeft)
-    CGEventPost(kCGHIDEventTap, event)
+    """
+    3 fingers: move while the left button is held.
+    macOS needs the 'Dragged' event type here. With a plain 'Moved' event it would
+    think the button is up, so it would not select text or move windows.
+    """
+    _move(dx, dy, kCGEventLeftMouseDragged)
+
+
+def click(count=1):
+    """Left click at the cursor. count=2 makes it a double click."""
+    pos = _current_position()
+    down = CGEventCreateMouseEvent(None, kCGEventLeftMouseDown, pos, kCGMouseButtonLeft)
+    up = CGEventCreateMouseEvent(None, kCGEventLeftMouseUp, pos, kCGMouseButtonLeft)
+    # The click state tells apps "this is click number N in a row" (2 = double click).
+    CGEventSetIntegerValueField(down, kCGMouseEventClickState, count)
+    CGEventSetIntegerValueField(up, kCGMouseEventClickState, count)
+    _post(down)
+    _post(up)
+
+
+def right_click():
+    """2-finger tap: right click. No click state needed (there is no right double click)."""
+    pos = _current_position()
+    _post(CGEventCreateMouseEvent(None, kCGEventRightMouseDown, pos, kCGMouseButtonRight))
+    _post(CGEventCreateMouseEvent(None, kCGEventRightMouseUp, pos, kCGMouseButtonRight))
+
+
+def mouse_down():
+    """Start of a 3-finger drag: press and HOLD the left button."""
+    pos = _current_position()
+    _post(CGEventCreateMouseEvent(None, kCGEventLeftMouseDown, pos, kCGMouseButtonLeft))
 
 
 def mouse_up():
-    pos = CGEventGetLocation(CGEventCreate(None))
-    event = CGEventCreateMouseEvent(None, kCGEventLeftMouseUp, pos, kCGMouseButtonLeft)
-    CGEventPost(kCGHIDEventTap, event)
+    """End of a 3-finger drag: release the left button."""
+    pos = _current_position()
+    _post(CGEventCreateMouseEvent(None, kCGEventLeftMouseUp, pos, kCGMouseButtonLeft))
+
+
+def scroll(dx, dy):
+    """
+    2 fingers: scroll. A scroll event only accepts whole numbers, so we keep the
+    leftover fraction for next time (like keeping the change in a till).
+    Without this, slow scrolling (0.4 px per frame) would round to 0 and be lost.
+    """
+    global _scroll_rem_x, _scroll_rem_y
+    total_x = dx * SCROLL_SPEED * SCROLL_SIGN + _scroll_rem_x
+    total_y = dy * SCROLL_SPEED * SCROLL_SIGN + _scroll_rem_y
+    whole_x, whole_y = int(total_x), int(total_y)
+    _scroll_rem_x, _scroll_rem_y = total_x - whole_x, total_y - whole_y
+    if whole_x == 0 and whole_y == 0:
+        return
+    # 2 wheels: wheel 1 = vertical (y), wheel 2 = horizontal (x). Note the order.
+    _post(CGEventCreateScrollWheelEvent(None, kCGScrollEventUnitPixel, 2, whole_y, whole_x))
+
 
 if __name__ == "__main__":
-    # TODO 7: test: in vị trí con trỏ, gọi move_cursor(100, 0), in lại vị trí
-    move_cursor(100, 0)
+    # Quick manual test: python3 mouse.py -> the cursor should jump to the right.
+    print("before:", get_cursor_position())
+    move_cursor(50, 0)
+    time.sleep(0.1)
+    print("after: ", get_cursor_position())

@@ -116,6 +116,64 @@
   #mode-icon { display: flex; }
   #mode-icon svg { width: 24px; height: 24px; }
 
+  /* Hold the round button: it grows into a menu to pick the Mac or the Windows keyboard */
+  #btn-wrap { position: relative; width: 48px; height: 48px; }
+  #mode-btn { z-index: 2; }
+  #layout-menu {
+    position: absolute;
+    top: -4px;
+    left: -4px;
+    width: 56px;
+    height: 56px;
+    padding: 60px 0 8px;
+    border-radius: 28px;
+    background: var(--navy);
+    box-shadow: 0 8px 24px rgba(27, 42, 74, .4);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transition: height .2s ease, opacity .12s;
+    z-index: 1;
+  }
+  #dock.menu-open #layout-menu { height: 176px; opacity: 1; pointer-events: auto; }
+  /* little room below (keyboard mode on a phone held sideways): grow upwards instead */
+  #dock.menu-up #layout-menu { top: auto; bottom: -4px; padding: 8px 0 60px; }
+  .layout-opt {
+    position: relative;
+    flex: none;
+    width: 44px;
+    height: 50px;
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: rgba(255, 255, 255, .7);
+    font-size: 11px;
+    font-weight: 600;
+    transition: background .1s;
+  }
+  .layout-opt b { font-size: 18px; font-weight: 500; line-height: 20px; }
+  .layout-opt svg { width: 18px; height: 18px; }
+  .layout-opt.selected { color: #fff; background: rgba(255, 255, 255, .14); }
+  .layout-opt.hover    { color: #fff; background: rgba(255, 255, 255, .32); }
+  /* small green dot = the keyboard of the computer you are connected to */
+  .layout-opt.detected::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+  }
+
   /* The status dot sits on the button like an iOS badge */
   #status-dot {
     position: absolute;
@@ -273,6 +331,22 @@
   .arrows .key { height: auto; }
   .arrows .key svg { width: calc(var(--key-h) * .28); height: calc(var(--key-h) * .28); }
 
+  /* New label types: a word centred on the key, a tiny "f1" in the top-left corner (HP) */
+  .key .word.center { left: 0; right: 0; text-align: center; bottom: auto; top: 50%; transform: translateY(-50%); }
+  .key .flabel { position: absolute; top: 9%; left: 9%; font-size: max(7px, calc(var(--key-h) * .14)); opacity: .7; }
+
+  /* ================= Windows laptop keyboard (HP Pavilion): silver keys, dark letters ================= */
+  #keyboard.layout-win {
+    --key-top: #fbfbfc;
+    --key-bottom: #e8e9eb;
+    --key-text: #3b3c40;
+  }
+  #keyboard.layout-win .key { box-shadow: 0 1px 0 rgba(0, 0, 0, .22), 0 0 0 .5px rgba(0, 0, 0, .1); }
+  #keyboard.layout-win .key.down   { background: #d4d7db; }
+  #keyboard.layout-win .key.active { background: linear-gradient(#dfe5ef, #cdd5e3); }
+  #keyboard.layout-win .key.locked { box-shadow: inset 0 0 0 2px #0a84ff; }
+  #keyboard.layout-win .key .led   { left: auto; right: 12%; background: #c6c8cc; }
+
   /* Small screens (phone held upright): hide long words on modifier keys, keep the symbols */
   @media (max-width: 520px) {
     .key.has-sym .word, .key .corner { display: none; }
@@ -282,7 +356,7 @@
 </head>
 <body>
   <div id="app">
-    <!-- Keyboard mode only: the MacBook keyboard. Keys are built by JS from the KEYBOARD layout. -->
+    <!-- Keyboard mode only: a Mac or a Windows keyboard, built by JS from LAYOUTS -->
     <div id="keyboard"></div>
 
     <!-- The trackpad: full screen in trackpad mode, under the keyboard in keyboard mode -->
@@ -290,21 +364,28 @@
       <div id="pad">
         <!-- Navy round button switches mode. The small dot on it is the connection status. -->
         <div id="dock">
-          <button id="mode-btn" aria-label="Switch to keyboard">
-            <span id="mode-icon"></span>
-            <span id="status-dot" class="connecting"></span>
-          </button>
+          <div id="btn-wrap">
+            <!-- Hold the button and it grows into this menu: Mac or Windows keyboard -->
+            <div id="layout-menu">
+              <div class="layout-opt" data-layout="mac"><b>⌘</b><span>Mac</span></div>
+              <div class="layout-opt" data-layout="win"><span class="opt-icon"></span><span>Win</span></div>
+            </div>
+            <button id="mode-btn" aria-label="Switch to keyboard">
+              <span id="mode-icon"></span>
+              <span id="status-dot" class="connecting"></span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
   </div>
   <div id="toast"></div>
 
-  <!-- PIN screen: shown until the Mac accepts the PIN -->
+  <!-- PIN screen: shown until the computer accepts the PIN -->
   <div id="pinpad" hidden>
     <div class="pin-box">
       <div class="pin-title">Enter PIN</div>
-      <div class="pin-hint">It is shown in the Terminal window on your Mac</div>
+      <div class="pin-hint">It is shown in the server window on your computer</div>
       <div id="pin-dots"><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <div id="pin-msg"></div>
       <div id="pin-keys">
@@ -322,7 +403,7 @@
 <script>
 // Change this every time you edit the page. It shows in the "Connected" message,
 // so you can see at a glance that the phone loaded the newest version.
-const VERSION = "v5";
+const VERSION = "v6";
 
 // =====================================================================
 // 1. Shortcuts to page elements
@@ -362,10 +443,15 @@ const ICONS = {
   volUp:     svg(SPEAKER + '<path d="M15 9.5a3.5 3.5 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10"/>'),
   touchId:   svg('<circle cx="12" cy="12" r="6.5" stroke-width="1.2" opacity=".45"/>'),
   globe:     svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/>'),
+  // Windows laptop keys
+  windows:   svg('<path d="M4 4h7.2v7.2H4zM12.8 4H20v7.2h-7.2zM4 12.8h7.2V20H4zM12.8 12.8H20V20h-7.2z" fill="currentColor" stroke="none"/>'),
+  display:   svg('<rect x="3" y="6" width="18" height="12" rx="1.5"/><path d="M8 9v6M16 9v6"/>'),
+  airplane:  svg('<path d="M12 3c.8 0 1.3.7 1.3 1.6V10l7 4v1.8l-7-2.2V18l2 1.5V21L12 20l-3.3 1v-1.5l2-1.5v-4.4l-7 2.2V14l7-4V4.6C10.7 3.7 11.2 3 12 3z" fill="currentColor" stroke="none"/>'),
+  power:     svg('<path d="M12 3.5v8"/><path d="M6.6 7.2a7.5 7.5 0 1 0 10.8 0"/>'),
 };
 
 // =====================================================================
-// 3. Connection to the Mac: PIN, auto-reconnect, status dot and toast
+// 3. Connection to the computer: PIN, auto-reconnect, status dot and toast
 // =====================================================================
 // How the PIN works:
 //   - the Mac makes the PIN and shows it in Terminal (and in a QR code)
@@ -384,6 +470,8 @@ let status = "";
 function loadPin() { try { return localStorage.getItem(PIN_KEY) || ""; } catch (err) { return ""; } }
 function savePin(p) { try { localStorage.setItem(PIN_KEY, p); } catch (err) { /* keep it in memory only */ } }
 function forgetPin() { try { localStorage.removeItem(PIN_KEY); } catch (err) { /* ignore */ } }
+function loadSetting(key) { try { return localStorage.getItem(key) || ""; } catch (err) { return ""; } }
+function saveSetting(key, value) { try { localStorage.setItem(key, value); } catch (err) { /* memory only */ } }
 
 // Opened from the QR code? The address ends with #pin=123456.
 // Save it, then remove it from the address bar so it is not kept in history
@@ -420,6 +508,8 @@ function connect() {
     if (msg.type === "auth_ok") {
       authed = true;
       retryDelay = 500;
+      serverOS = msg.os === "windows" ? "windows" : "mac";   // older servers did not say: a Mac
+      applyLayout();                                         // show the matching keyboard
       hidePinPad();
       setStatus("connected");
     } else if (msg.type === "auth_fail") {
@@ -459,8 +549,9 @@ function setStatus(next) {
   if (next === status) return;          // only react to real changes
   status = next;
   statusDot.className = next;
-  if (next === "connected") showToast("Connected to Mac · " + VERSION, "var(--green)", false);
-  if (next === "disconnected") showToast("Mac not reachable · retrying…", "var(--red)", true);
+  const computer = serverOS === "windows" ? "Windows PC" : "Mac";
+  if (next === "connected") showToast("Connected to " + computer + " · " + VERSION, "var(--green)", false);
+  if (next === "disconnected") showToast(computer + " not reachable · retrying…", "var(--red)", true);
   if (next === "locked") toast.classList.remove("show");
 }
 
@@ -522,6 +613,7 @@ pinKeys.addEventListener("pointercancel", unpress);
 //               swipe in from the right edge = Notification Center
 //    3 fingers: move = drag (select text, move windows), tap = Look Up
 //    4 fingers: swipe = Spaces / Mission Control / App Exposé, spread = Show Desktop
+//    (on Windows: virtual desktops / Task View / show desktop)
 // =====================================================================
 const TAP_MAX_MS = 200;     // a tap is shorter than this...
 const TAP_MAX_PX = 10;      // ...and moves less than this
@@ -581,6 +673,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 
 pad.addEventListener("touchstart", (e) => {
   e.preventDefault();
+  if (menuOpen) closeMenu();            // touching the trackpad closes the layout menu
   stopInertia();                        // like a real trackpad: touching stops the glide
   // targetTouches = only the fingers on the pad (not a finger resting on the keyboard)
   const t = e.targetTouches;
@@ -665,17 +758,15 @@ function twoFingerMove(t, c, dx, dy) {
     samples.push({ time: performance.now(), dx, dy });
     if (samples.length > 10) samples.shift();
   } else if (twoMode === "pinch") {
-    // A web page cannot send a real pinch to macOS, so each step = Cmd + or Cmd -
+    // A web page cannot send a real pinch, so each step = zoom in or out (Cmd/Ctrl + or -)
     const ratio = fingerDistance(t) / pinchRef;
     if (ratio > PINCH_STEP || ratio < 1 / PINCH_STEP) {
-      send({ type: "key", name: ratio > 1 ? "equal" : "minus", mods: ["cmd"] });
+      doAction(ratio > 1 ? "zoom_in" : "zoom_out");
       pinchRef = fingerDistance(t);
     }
   } else if (twoMode === "edge" && !edgeDone && twoStart.x - c.x > SWIPE_PX) {
-    send({ type: "notification_center" });
+    doAction("notification_center");
     edgeDone = true;
-    haptic();
-    showToast("Notification Center", "#fff", false);
   }
 }
 
@@ -684,10 +775,8 @@ function finishTwoFingerScroll() {
   const quick = performance.now() - twoStart.time < NAV_MAX_MS;
   const sideways = Math.abs(twoTotalX) > NAV_MIN_PX && Math.abs(twoTotalY) < Math.abs(twoTotalX) * 0.4;
   if (SWIPE_NAV && quick && sideways) {
-    // natural scrolling: fingers to the right = Back (Cmd+[), to the left = Forward (Cmd+])
-    send({ type: "key", name: twoTotalX > 0 ? "lbracket" : "rbracket", mods: ["cmd"] });
-    haptic();
-    showToast(twoTotalX > 0 ? "← Back" : "Forward →", "#fff", false);
+    // natural scrolling: fingers to the right = Back, to the left = Forward
+    doAction(twoTotalX > 0 ? "back" : "forward");
   } else {
     startInertia();
   }
@@ -734,25 +823,41 @@ function fourFingerMove(t, dx, dy) {
   }
 }
 
-// macOS system gestures, done with their keyboard shortcuts (a web page cannot
-// create real trackpad gestures). These shortcuts are on by default in
-// System Settings > Keyboard > Keyboard Shortcuts > Mission Control.
-function systemSwipe(sx, sy) {
-  let name;
-  if (Math.abs(sx) > Math.abs(sy)) {
-    name = sx < 0 ? "right" : "left";   // swipe left = go to the Space on the right (like a Mac)
-  } else {
-    name = sy < 0 ? "up" : "down";      // up = Mission Control, down = App Exposé
-  }
-  send({ type: "key", name, mods: ["ctrl"] });
+// System gestures become OS-neutral "actions" (a web page cannot create real trackpad
+// gestures). The server presses that job's shortcut for its OS, for example
+// mission_control = Ctrl+Up on a Mac and Win+Tab (Task View) on Windows.
+// Mac shortcuts are on by default in System Settings > Keyboard > Keyboard Shortcuts.
+const ACTION_LABELS = {
+  mac: {
+    mission_control: "Mission Control", app_expose: "App Exposé",
+    space_left: "← Previous Space", space_right: "Next Space →", show_desktop: "Show Desktop",
+    back: "← Back", forward: "Forward →", notification_center: "Notification Center",
+    look_up: "Look Up",
+  },
+  windows: {
+    mission_control: "Task View", app_expose: "Show desktop",
+    space_left: "← Previous desktop", space_right: "Next desktop →", show_desktop: "Show desktop",
+    back: "← Back", forward: "Forward →", notification_center: "Notifications",
+  },
+};
+
+function doAction(name) {
+  send({ type: "action", name });
   haptic();
-  const labels = { up: "Mission Control", down: "App Exposé", left: "← Previous Space", right: "Next Space →" };
-  showToast(labels[name], "#fff", false);   // so you can see the phone did its part
+  // a label = this action exists on that OS; show it so you can see the phone did its part
+  const label = ACTION_LABELS[serverOS || "mac"][name];
+  if (label) showToast(label, "#fff", false);
+}
+
+function systemSwipe(sx, sy) {
+  if (Math.abs(sx) > Math.abs(sy)) {
+    doAction(sx < 0 ? "space_right" : "space_left");   // swipe left = the Space on the right (like a Mac)
+  } else {
+    doAction(sy < 0 ? "mission_control" : "app_expose");
+  }
 }
 function showDesktop() {
-  send({ type: "key", name: "f11", mods: [] });   // F11 = Show Desktop (Mac default)
-  haptic();
-  showToast("Show Desktop", "#fff", false);
+  doAction("show_desktop");
 }
 
 function onTouchEnd(e) {
@@ -779,8 +884,7 @@ function onTouchEnd(e) {
     send({ type: "rightclick" });
     haptic();
   } else if (maxFingers === 3) {
-    send({ type: "key", name: "d", mods: ["ctrl", "cmd"] });   // Look Up (Ctrl+Cmd+D)
-    haptic();
+    doAction("look_up");                // Mac only: look up the word under the cursor
   }
 }
 pad.addEventListener("touchend", onTouchEnd, { passive: false });
@@ -793,18 +897,44 @@ function stopDrag() {
 }
 
 // ---- The round button ----
-//   tap        = switch trackpad / keyboard
-//   swipe it   = the same as a 4-finger swipe (for iPad, where iPadOS keeps 4-finger swipes)
-//   hold 0.5 s = Show Desktop
-const LONG_PRESS_MS = 500;
-let btn = null;
+//   tap         = switch trackpad / keyboard
+//   swipe it    = the same as a 4-finger swipe (for iPad, where iPadOS keeps 4-finger swipes)
+//   hold 0.45 s = the button grows into a menu: Mac keyboard or Windows keyboard.
+//                 Keep the finger down and slide onto a choice, or lift and tap one.
+const LONG_PRESS_MS = 450;
+const btnWrap = $("btn-wrap");
+const layoutMenu = $("layout-menu");
+let btn = null;          // the touch that started on the button or on the menu
+let menuOpen = false;
+
+function openMenu() {
+  const roomBelow = window.innerHeight - btnWrap.getBoundingClientRect().bottom;
+  dock.classList.toggle("menu-up", roomBelow < 140);   // too little room below: grow upwards
+  dock.classList.add("menu-open");
+  menuOpen = true;
+  haptic();
+}
+function closeMenu() {
+  dock.classList.remove("menu-open");
+  menuOpen = false;
+  highlightOption(null);
+}
+function optionAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  return el ? el.closest(".layout-opt") : null;
+}
+function highlightOption(opt) {
+  layoutMenu.querySelectorAll(".layout-opt").forEach((o) => o.classList.toggle("hover", o === opt));
+}
+
 dock.addEventListener("touchstart", (e) => {
   e.stopPropagation();                  // touches on the button must not reach the trackpad
   e.preventDefault();
   const t = e.changedTouches[0];
+  btn = { x: t.clientX, y: t.clientY, menuWasOpen: menuOpen };
+  if (menuOpen) { highlightOption(optionAt(t.clientX, t.clientY)); return; }   // this touch picks
   modeBtn.classList.add("pressed");
-  btn = { x: t.clientX, y: t.clientY, long: false };
-  btn.timer = setTimeout(() => { btn.long = true; showDesktop(); }, LONG_PRESS_MS);
+  btn.timer = setTimeout(() => { modeBtn.classList.remove("pressed"); openMenu(); }, LONG_PRESS_MS);
 }, { passive: false });
 
 dock.addEventListener("touchmove", (e) => {
@@ -812,6 +942,7 @@ dock.addEventListener("touchmove", (e) => {
   e.preventDefault();
   if (!btn) return;
   const t = e.changedTouches[0];
+  if (menuOpen) { highlightOption(optionAt(t.clientX, t.clientY)); return; }
   if (Math.hypot(t.clientX - btn.x, t.clientY - btn.y) > TAP_MAX_PX) clearTimeout(btn.timer);
 }, { passive: false });
 
@@ -822,11 +953,18 @@ function dockEnd(e) {
   if (!btn) return;
   clearTimeout(btn.timer);
   const t = e.changedTouches[0];
-  const dx = t.clientX - btn.x;
-  const dy = t.clientY - btn.y;
-  const wasLong = btn.long;
+  const start = btn;
   btn = null;
-  if (wasLong || e.type === "touchcancel") return;
+  if (e.type === "touchcancel") return;
+  if (menuOpen) {
+    const opt = optionAt(t.clientX, t.clientY);
+    if (opt) { chooseLayout(opt.dataset.layout); closeMenu(); }
+    else if (start.menuWasOpen) closeMenu();   // tapped the button again: close the menu
+    else highlightOption(null);                // just opened by holding: stay open for a tap
+    return;
+  }
+  const dx = t.clientX - start.x;
+  const dy = t.clientY - start.y;
   if (Math.hypot(dx, dy) < 30) setMode(!keyboardMode);   // tap
   else systemSwipe(dx, dy);                               // swipe
 }
@@ -842,16 +980,20 @@ function haptic() {
 }
 
 // =====================================================================
-// 5. MacBook Air M1 keyboard: layout data -> keys on screen
+// 5. Keyboards: a MacBook Air M1 layout and a Windows laptop layout (HP Pavilion)
 // =====================================================================
 // Little helpers that describe one key. w = width in key units (a letter = 1).
 const letter = (ch) => ({ id: ch, label: ch.toUpperCase() });
 const symbol = (id, base, shifted) => ({ id, two: [shifted, base] });
 const word = (id, text, w, side, more = {}) => ({ id, word: text, w, side, ...more });
-const fkey = (n, icon) => ({ id: "f" + n, icon, small: "F" + n });
+const fkey = (n, icon) => ({ id: "f" + n, icon, small: "F" + n });                     // Mac: icon, "F1" under it
+const wkey = (n, icon, more = {}) => ({ id: "f" + n, icon, flabel: "f" + n, ...more });   // HP: tiny "f1" in the corner
 
-// Every row adds up to 14.5 units, like the real keyboard
-const KEYBOARD = [
+// Modifier names are the same on both layouts: "alt" = Option / Alt, "meta" = Command / Windows key.
+// The server turns them into the right key for the computer it runs on.
+
+// Mac: every row adds up to 14.5 units, like the real keyboard
+const MAC_ROWS = [
   [ word("esc", "esc", 1.5, "left"),
     fkey(1, "sunSmall"), fkey(2, "sunBig"), fkey(3, "mission"), fkey(4, "search"),
     fkey(5, "mic"), fkey(6, "moon"), fkey(7, "rewind"), fkey(8, "playPause"),
@@ -870,13 +1012,98 @@ const KEYBOARD = [
     word("shift", "shift", 2.2, "right", { mod: "shift" }) ],
   [ { id: "fn", mod: "fn", sym: "fn", corner: "globe" },
     word("ctrl", "control", 1, "left", { mod: "ctrl", sym: "⌃" }),
-    word("opt", "option", 1, "left", { mod: "opt", sym: "⌥" }),
-    word("cmd", "command", 1.25, "left", { mod: "cmd", sym: "⌘" }),
+    word("alt", "option", 1, "left", { mod: "alt", sym: "⌥" }),
+    word("meta", "command", 1.25, "left", { mod: "meta", sym: "⌘" }),
     { id: "space", w: 5 },
-    word("cmd", "command", 1.25, "right", { mod: "cmd", sym: "⌘" }),
-    word("opt", "option", 1, "right", { mod: "opt", sym: "⌥" }),
+    word("meta", "command", 1.25, "right", { mod: "meta", sym: "⌘" }),
+    word("alt", "option", 1, "right", { mod: "alt", sym: "⌥" }),
     "arrows" ],
 ];
+
+// Windows (HP Pavilion 14): every row adds up to 16 units, with the home / pg up /
+// pg dn / end column on the right, like the laptop in the photo
+const WIN_ROWS = [
+  [ word("esc", "esc", 1, "center"),
+    wkey(1, null, { label: "?" }), wkey(2, "display"), wkey(3, "sunSmall"), wkey(4, "sunBig"),
+    wkey(5, "mute"), wkey(6, "volDown"), wkey(7, "volUp"), wkey(8, "rewind"),
+    wkey(9, "playPause"), wkey(10, "forward"), wkey(11, null), wkey(12, "airplane"),
+    word("prtsc", "prt sc", 1, "center", { flabel: "ins" }), { id: "power", icon: "power" },
+    word("forwarddelete", "delete", 1, "center") ],
+  [ symbol("grave", "`", "~"), symbol("1", "1", "!"), symbol("2", "2", "@"), symbol("3", "3", "#"),
+    symbol("4", "4", "$"), symbol("5", "5", "%"), symbol("6", "6", "^"), symbol("7", "7", "&"),
+    symbol("8", "8", "*"), symbol("9", "9", "("), symbol("0", "0", ")"), symbol("minus", "-", "_"),
+    symbol("equal", "=", "+"), word("delete", "← backspace", 2, "center"), word("home", "home", 1, "center") ],
+  [ word("tab", "tab", 1.5, "left"), ...[..."qwertyuiop"].map(letter),
+    symbol("lbracket", "[", "{"), symbol("rbracket", "]", "}"), { ...symbol("backslash", "\\", "|"), w: 1.5 },
+    word("pageup", "pg up", 1, "center") ],
+  [ word("caps", "caps lock", 1.75, "left"), ...[..."asdfghjkl"].map(letter),
+    symbol("semicolon", ";", ":"), symbol("quote", "'", '"'), word("return", "↵ enter", 2.25, "right"),
+    word("pagedown", "pg dn", 1, "center") ],
+  [ word("shift", "shift ↑", 2.25, "left", { mod: "shift" }), ...[..."zxcvbnm"].map(letter),
+    symbol("comma", ",", "<"), symbol("period", ".", ">"), symbol("slash", "/", "?"),
+    word("shift", "↑ shift", 2.75, "right", { mod: "shift" }), word("end", "end", 1, "center") ],
+  [ word("ctrl", "ctrl", 1, "center", { mod: "ctrl" }), word("fn", "fn", 1, "center", { mod: "fn" }),
+    { id: "meta", mod: "meta", icon: "windows" }, word("alt", "alt", 1.5, "center", { mod: "alt" }),
+    { id: "space", w: 6 },
+    word("alt", "alt", 1.5, "center", { mod: "alt" }), word("ctrl", "ctrl", 1, "center", { mod: "ctrl" }),
+    "arrows" ],
+];
+
+const F_KEYS = Object.fromEntries(Array.from({ length: 12 }, (_, i) => ["f" + (i + 1), "f" + (i + 1)]));
+
+// What each layout's special keys do.
+//   fnRow    = the top row WITHOUT fn: the printed job (volume, Mission Control...)
+//   withFn   = the top row WITH fn: real F1..F12 (and Insert on the HP prt sc key)
+//   fnCombos = fn + another key (Mac: fn+delete = forward delete, fn+arrows = Home/End/Page)
+//   noRepeat = keys that must not repeat when held down
+// "action" messages name a job; the server picks that job's shortcut for its OS.
+const LAYOUTS = {
+  mac: {
+    rows: MAC_ROWS,
+    arrows: "mac",
+    fnRow: {
+      f1: { type: "media", name: "brightness_down" },
+      f2: { type: "media", name: "brightness_up" },
+      f3: { type: "action", name: "mission_control" },
+      f4: { type: "action", name: "spotlight" },
+      f5: { type: "key", name: "f5", mods: [] },          // Dictation can't be faked: plain F5
+      f6: { type: "key", name: "f6", mods: [] },          // Do Not Disturb can't be faked: plain F6
+      f7: { type: "media", name: "previous" },
+      f8: { type: "media", name: "play" },
+      f9: { type: "media", name: "next" },
+      f10: { type: "media", name: "mute" },
+      f11: { type: "media", name: "volume_down" },
+      f12: { type: "media", name: "volume_up" },
+      touchid: { type: "action", name: "lock_screen" },
+    },
+    withFn: F_KEYS,
+    fnCombos: { delete: "forwarddelete", left: "home", right: "end", up: "pageup", down: "pagedown" },
+    noRepeat: new Set(["esc", "touchid", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10"]),
+  },
+  win: {
+    rows: WIN_ROWS,
+    arrows: "win",
+    fnRow: {
+      f1: { type: "key", name: "f1", mods: [] },          // Help
+      f2: { type: "action", name: "display_switch" },     // choose a second screen
+      f3: { type: "media", name: "brightness_down" },
+      f4: { type: "media", name: "brightness_up" },
+      f5: { type: "media", name: "mute" },
+      f6: { type: "media", name: "volume_down" },
+      f7: { type: "media", name: "volume_up" },
+      f8: { type: "media", name: "previous" },
+      f9: { type: "media", name: "play" },
+      f10: { type: "media", name: "next" },
+      f11: { type: "key", name: "f11", mods: [] },
+      f12: { type: "key", name: "f12", mods: [] },        // airplane mode can't be faked: plain F12
+      prtsc: { type: "action", name: "screenshot" },
+      power: { type: "action", name: "lock_screen" },
+    },
+    withFn: { ...F_KEYS, prtsc: "insert" },
+    fnCombos: {},
+    noRepeat: new Set(["esc", "power", "prtsc", "f1", "f2", "f5", "f8", "f9", "f10", "f11", "f12"]),
+  },
+};
 
 // Make text safe to put inside HTML ("<" and "&" are keys on the keyboard!)
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -892,7 +1119,8 @@ function buildKey(k) {
   if (k.two) html += `<span class="two"><span>${esc(k.two[0])}</span><span>${esc(k.two[1])}</span></span>`;
   if (k.icon) html += ICONS[k.icon];
   if (k.small) html += `<small>${k.small}</small>`;
-  if (k.word) html += `<span class="word ${k.side}">${k.word}</span>`;
+  if (k.flabel) html += `<span class="flabel">${k.flabel}</span>`;
+  if (k.word) html += `<span class="word ${k.side}">${esc(k.word)}</span>`;
   if (k.sym) { html += `<span class="sym">${k.sym}</span>`; el.classList.add("has-sym"); }
   if (k.corner) html += `<span class="corner">${ICONS[k.corner]}</span>`;
   if (k.id === "caps") html += '<span class="led"></span>';
@@ -900,10 +1128,13 @@ function buildKey(k) {
   return el;
 }
 
-function buildArrows() {
+function buildArrows(style) {
   const box = document.createElement("div");
   box.className = "arrows";
-  const place = { up: "1 / 2", left: "2 / 1", down: "2 / 2", right: "2 / 3" };  // "row / column"
+  // CSS grid places: "row / column", or "row / column / row-end / column-end" for a tall key
+  const place = style === "win"
+    ? { up: "1 / 2", down: "2 / 2", left: "1 / 1 / 3 / 2", right: "1 / 3 / 3 / 4" }   // HP: tall ← and →
+    : { up: "1 / 2", left: "2 / 1", down: "2 / 2", right: "2 / 3" };                // Mac: inverted T
   const turn = { up: 0, right: 90, down: 180, left: 270 };
   for (const dir of ["up", "left", "down", "right"]) {
     const el = buildKey({ id: dir });
@@ -915,38 +1146,56 @@ function buildArrows() {
   return box;
 }
 
-function buildKeyboard() {
-  KEYBOARD.forEach((row, i) => {
+let currentLayout = null;   // "mac" or "win": the keyboard on screen now
+
+function buildKeyboard(name) {
+  // forget fingers on keys of the old keyboard
+  for (const entry of pressed.values()) clearTimeout(entry.timer);
+  pressed.clear();
+  for (const m of MOD_NAMES) modHeld[m] = 0;
+
+  currentLayout = name;
+  const layout = LAYOUTS[name];
+  keyboardEl.innerHTML = "";
+  keyboardEl.className = "layout-" + name;      // the CSS colours each layout differently
+  layout.rows.forEach((row, i) => {
     const rowEl = document.createElement("div");
     rowEl.className = i === 0 ? "row fnrow" : "row";
-    for (const k of row) rowEl.appendChild(k === "arrows" ? buildArrows() : buildKey(k));
+    for (const k of row) rowEl.appendChild(k === "arrows" ? buildArrows(layout.arrows) : buildKey(k));
     keyboardEl.appendChild(rowEl);
+  });
+  updateKeyStyles();
+}
+
+// ---- Which layout? The smart part ----
+// After the PIN, the server says which OS it runs on ("mac" or "windows"), and the page
+// shows the matching keyboard by itself. Holding the round button lets you pick the other
+// one; that choice is remembered for this computer only (each computer has its own address).
+const LAYOUT_KEY = "trackpad-layout@" + location.hostname;
+let serverOS = null;                       // "mac" | "windows" | null (not connected yet)
+let layoutChoice = loadSetting(LAYOUT_KEY);
+
+function applyLayout() {
+  const detected = serverOS === "windows" ? "win" : "mac";
+  const name = layoutChoice || detected;
+  if (name !== currentLayout) buildKeyboard(name);
+  layoutMenu.querySelectorAll(".layout-opt").forEach((opt) => {
+    opt.classList.toggle("selected", opt.dataset.layout === name);
+    opt.classList.toggle("detected", serverOS !== null && opt.dataset.layout === detected);
   });
 }
 
+function chooseLayout(name) {
+  layoutChoice = name;
+  saveSetting(LAYOUT_KEY, name);
+  applyLayout();
+  setMode(true);                           // show the keyboard you just picked
+  showToast(name === "win" ? "Windows keyboard" : "Mac keyboard", "#fff", false);
+}
+
 // =====================================================================
-// 6. Keyboard behaviour
+// 6. Keyboard behaviour (both layouts)
 // =====================================================================
-// Function row without fn = special actions (like a real Mac). With fn = real F1..F12.
-const FUNCTION_ROW = {
-  f1: { type: "media", name: "brightness_down" },
-  f2: { type: "media", name: "brightness_up" },
-  f3: { type: "key", name: "up", mods: ["ctrl"] },        // Mission Control
-  f4: { type: "key", name: "space", mods: ["cmd"] },      // Spotlight
-  f5: { type: "key", name: "f5", mods: [] },              // Dictation can't be faked: plain F5
-  f6: { type: "key", name: "f6", mods: [] },              // Do Not Disturb can't be faked: plain F6
-  f7: { type: "media", name: "previous" },
-  f8: { type: "media", name: "play" },
-  f9: { type: "media", name: "next" },
-  f10: { type: "media", name: "mute" },
-  f11: { type: "media", name: "volume_down" },
-  f12: { type: "media", name: "volume_up" },
-  touchid: { type: "key", name: "q", mods: ["ctrl", "cmd"] },   // Lock Screen
-};
-// fn + key, like a Mac: fn+delete = forward delete, fn+arrows = Home/End/Page Up/Page Down
-const FN_COMBOS = { delete: "forwarddelete", left: "home", right: "end", up: "pageup", down: "pagedown" };
-// Keys that should NOT repeat when held down
-const NO_REPEAT = new Set(["esc", "touchid", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10"]);
 const REPEAT_DELAY_MS = 400;   // hold this long before repeating starts
 const REPEAT_EVERY_MS = 60;    // then repeat this often
 
@@ -955,7 +1204,7 @@ const REPEAT_EVERY_MS = 60;    // then repeat this often
 //   tap twice = locked ("lock", blue outline)
 //   tap again = off
 //   or hold it with one finger and press a key with another, like a real keyboard.
-const MOD_NAMES = ["shift", "ctrl", "opt", "cmd", "fn"];
+const MOD_NAMES = ["shift", "ctrl", "alt", "meta", "fn"];
 const modState = {};    // "off" | "once" | "lock"
 const modHeld = {};     // how many fingers are on this modifier right now
 const modUsed = {};     // was a key pressed while the modifier was held?
@@ -1000,20 +1249,20 @@ function updateKeyStyles() {
     el.classList.toggle("active", modHeld[m] > 0 || modState[m] !== "off");
     el.classList.toggle("locked", modState[m] === "lock");
   });
-  keyboardEl.querySelector('[data-id="caps"]').classList.toggle("caps-on", capsOn);
+  const caps = keyboardEl.querySelector('[data-id="caps"]');
+  if (caps) caps.classList.toggle("caps-on", capsOn);
 }
 
-// Turn a key id into the message for the Mac
+// Turn a key id into the message for the computer
 function messageForKey(id) {
+  const layout = LAYOUTS[currentLayout];
   const mods = activeMods();
   const fnOn = mods.includes("fn");
   const otherMods = mods.filter((m) => m !== "fn");   // fn is handled here, never sent
 
-  if (id in FUNCTION_ROW) {
-    if (fnOn && id !== "touchid") return { type: "key", name: id, mods: otherMods };
-    return FUNCTION_ROW[id];
-  }
-  const name = fnOn && FN_COMBOS[id] ? FN_COMBOS[id] : id;
+  if (fnOn && id in layout.withFn) return { type: "key", name: layout.withFn[id], mods: otherMods };
+  if (id in layout.fnRow) return layout.fnRow[id];
+  const name = fnOn && layout.fnCombos[id] ? layout.fnCombos[id] : id;
   let finalMods = otherMods;
   if (capsOn && /^[a-z]$/.test(id)) {
     // Caps Lock only affects letters (and Shift + Caps Lock gives lowercase again)
@@ -1023,8 +1272,9 @@ function messageForKey(id) {
 }
 
 // Pointer events give every finger its own pointerId, so fast typing with
-// several fingers (and holding Cmd while pressing C) works.
+// several fingers (and holding Ctrl or Cmd while pressing C) works.
 keyboardEl.addEventListener("pointerdown", (e) => {
+  if (menuOpen) closeMenu();
   const el = e.target.closest(".key");
   if (!el) return;
   e.preventDefault();
@@ -1038,7 +1288,7 @@ keyboardEl.addEventListener("pointerdown", (e) => {
   const msg = messageForKey(el.dataset.id);
   send(msg);
   useUpModifiers();
-  if (!NO_REPEAT.has(el.dataset.id)) {
+  if (!LAYOUTS[currentLayout].noRepeat.has(el.dataset.id)) {
     // hold to repeat (handy for delete and arrows). The same message is resent.
     entry.timer = setTimeout(function repeat() {
       send(msg);
@@ -1104,7 +1354,8 @@ document.addEventListener("dblclick", (e) => e.preventDefault());
 // =====================================================================
 // 8. Start
 // =====================================================================
-buildKeyboard();
+layoutMenu.querySelector('[data-layout="win"] .opt-icon').innerHTML = ICONS.windows;
+applyLayout();
 setMode(false);
 updateLayout();
 connect();

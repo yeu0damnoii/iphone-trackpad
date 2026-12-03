@@ -3,7 +3,7 @@ ws_server.py - the live channel between the phone and the Mac.
 
 The phone sends small JSON messages, for example {"type": "move", "dx": 3.5, "dy": -1}.
 This server checks every message (never trust data from the network) and turns it
-into a Mac input event using mouse.py and keyboard.py.
+into an input event. input_backend.py picks the Mac or the Windows way to do that.
 
 Security: the FIRST message on every connection must be the PIN,
 {"type": "auth", "pin": "123456"}. Until the PIN is right, nothing else is accepted.
@@ -21,9 +21,8 @@ from pathlib import Path
 
 import websockets
 
-from mouse import (move_cursor, drag_move, click, right_click, scroll,
-                   mouse_down, mouse_up, open_notification_center)
-from keyboard import press_key, media_key
+from input_backend import (OS_NAME, move_cursor, drag_move, click, right_click, scroll,
+                           mouse_down, mouse_up, press_key, media_key, run_action)
 
 PORT = 8765
 MAX_DELTA = 500   # ignore any single movement bigger than this (broken or malicious data)
@@ -79,7 +78,8 @@ async def authenticate(websocket, pin):
     # wrong, so an attacker cannot guess the PIN digit by digit from the timing.
     if isinstance(sent, str) and hmac.compare_digest(sent.encode(), pin.encode()):
         _failures.pop(ip, None)
-        await _reply(websocket, {"type": "auth_ok"})
+        # Tell the phone which OS it controls, so it can show the matching keyboard
+        await _reply(websocket, {"type": "auth_ok", "os": OS_NAME})
         return True
 
     tries = _failures.get(ip, 0) + 1
@@ -163,8 +163,12 @@ async def handler(websocket, pin):
                 if dragging:
                     mouse_up()
                     dragging = False
-            elif kind == "notification_center":
-                open_notification_center()
+            elif kind == "action":
+                name = msg.get("name")
+                if isinstance(name, str):
+                    run_action(name)              # unknown names are ignored inside
+            elif kind == "notification_center":   # older pages sent this on its own
+                run_action("notification_center")
 
             # ---- keyboard ----
             elif kind == "key":
@@ -198,5 +202,5 @@ async def serve(pin, port=PORT):
 
 if __name__ == "__main__":
     the_pin = load_or_create_pin()
-    print(f"WebSocket server on port {PORT}. PIN: {the_pin}   (Ctrl+C to stop)")
+    print(f"WebSocket server on port {PORT} ({OS_NAME}). PIN: {the_pin}   (Ctrl+C to stop)")
     asyncio.run(serve(the_pin))

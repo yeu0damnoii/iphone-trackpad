@@ -41,16 +41,21 @@ KEYCODES = {
     "space": 49, "return": 36, "tab": 48, "delete": 51, "forwarddelete": 117, "esc": 53,
     "left": 123, "right": 124, "down": 125, "up": 126,
     "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+    "insert": 114,                        # the Mac "Help" key sits where Insert is
     # function keys
     "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
     "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
 }
 
-# Modifier name (sent by the phone) -> flag bit inside the key event
+# Modifier name (sent by the phone) -> flag bit inside the key event.
+# "alt" and "meta" are the OS-neutral names: meta = Command here, the Windows key on
+# Windows. "opt" and "cmd" are kept so older pages still work.
 MOD_FLAGS = {
     "shift": kCGEventFlagMaskShift,
     "ctrl": kCGEventFlagMaskControl,
+    "alt": kCGEventFlagMaskAlternate,
     "opt": kCGEventFlagMaskAlternate,
+    "meta": kCGEventFlagMaskCommand,
     "cmd": kCGEventFlagMaskCommand,
 }
 
@@ -58,7 +63,7 @@ MOD_FLAGS = {
 # also carry a "numeric pad" flag. macOS shortcuts such as Control + Left (switch
 # Space) are registered WITH those flags, so we copy them, or the shortcut won't match.
 ARROW_KEYS = {"left", "right", "up", "down"}
-FN_FLAG_KEYS = ARROW_KEYS | {"home", "end", "pageup", "pagedown", "forwarddelete"} \
+FN_FLAG_KEYS = ARROW_KEYS | {"home", "end", "pageup", "pagedown", "forwarddelete", "insert"} \
     | {f"f{i}" for i in range(1, 13)}
 
 # Media key name -> macOS "NX_KEYTYPE" number

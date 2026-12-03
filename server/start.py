@@ -4,11 +4,13 @@ start.py - ONE command that does everything:
   2. keeps the Mac awake while it runs
   3. prints the address, the PIN and a QR code to scan with the iPhone Camera
 
-Run:  python3 server/start.py             (or double-click start.command)
+Run:  python3 server/start.py             (or double-click start.command on a Mac,
+                                          start.bat on Windows)
       python3 server/start.py --new-pin   (new PIN: every phone has to enter it again)
 """
 import argparse
 import asyncio
+import ctypes
 import os
 import socket
 import subprocess
@@ -17,13 +19,18 @@ import sys
 import http_server
 import ws_server
 
+IS_WINDOWS = sys.platform == "win32"
+
 
 def local_hostname():
     """
     The Mac's Bonjour name, e.g. "Huys-MacBook-Air.local".
     Unlike the IP address it never changes, so a Home Screen icon made with it
     keeps working on any Wi-Fi or hotspot.
+    Windows answers to such names less reliably, so there we show the IP only.
     """
+    if IS_WINDOWS:
+        return None
     try:
         result = subprocess.run(["scutil", "--get", "LocalHostName"],
                                 capture_output=True, text=True, check=True)
@@ -50,9 +57,15 @@ def local_ip():
 
 def keep_awake():
     """
-    caffeinate -i stops the Mac from sleeping when idle.
+    Mac: caffeinate -i stops the Mac from sleeping when idle, and
     -w <our process id> makes caffeinate stop by itself when this program stops.
+    Windows: SetThreadExecutionState asks Windows not to sleep while this
+    program runs; the request ends by itself when the program stops.
     """
+    if IS_WINDOWS:
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+        return
     try:
         subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
     except OSError:
@@ -66,6 +79,8 @@ def print_qr(text):
     except ImportError:
         print("  (run  pip install qrcode  to get a QR code here)")
         return
+    if IS_WINDOWS:
+        os.system("")   # turns on colour codes in the Windows console, so the QR draws
     qr = qrcode.QRCode(border=2)
     qr.add_data(text)
     # tty=True paints its own black and white, so it scans on light AND dark Terminal themes
@@ -91,13 +106,17 @@ def main():
     url = f"http://{host or ip}:{http_server.PORT}"
 
     print()
-    print("  iPhone Trackpad is running   (Ctrl+C to stop)")
+    print(f"  iPhone Trackpad is running on {ws_server.OS_NAME}   (Ctrl+C to stop)")
     print()
     print(f"  On your iPhone / iPad open:  {url}")
     if host:
         print(f"  If that does not load:       http://{ip}:{http_server.PORT}")
     print(f"  PIN:                         {pin[:3]} {pin[3:]}")
     print()
+    if IS_WINDOWS:
+        print("  First run on Windows: if a firewall window appears, allow Python on")
+        print("  PRIVATE networks, or the phone cannot connect.")
+        print()
     print("  Or scan this with the iPhone Camera (it fills in the PIN for you):")
     # The PIN goes after "#": that part of an address is never sent to the server,
     # the page reads it, saves it, then removes it from the address bar.

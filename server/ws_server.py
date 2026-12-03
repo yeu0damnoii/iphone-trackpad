@@ -19,6 +19,7 @@ from keyboard import press_key, media_key
 
 PORT = 8765
 MAX_DELTA = 500   # ignore any single movement bigger than this (broken or malicious data)
+DEBUG = True      # print every message except the many small move/scroll/drag ones
 
 
 def read_delta(msg):
@@ -56,6 +57,8 @@ async def handler(websocket):
             if not isinstance(msg, dict):
                 continue
             kind = msg.get("type")
+            if DEBUG and kind not in ("move", "scroll", "drag"):
+                print("got:", msg)          # shows whether a button/gesture reached the Mac
 
             # ---- trackpad ----
             if kind == "move":

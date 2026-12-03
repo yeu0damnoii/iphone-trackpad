@@ -258,6 +258,10 @@
   <label id="haptic" aria-hidden="true" style="display:none"><input type="checkbox" switch></label>
 
 <script>
+// Change this every time you edit the page. It shows in the "Connected" message,
+// so you can see at a glance that the phone loaded the newest version.
+const VERSION = "v4";
+
 // =====================================================================
 // 1. Shortcuts to page elements
 // =====================================================================
@@ -344,7 +348,7 @@ function setStatus(next) {
   if (next === status) return;          // only react to real changes
   status = next;
   statusDot.className = next;
-  if (next === "connected") showToast("Connected to Mac", "var(--green)", false);
+  if (next === "connected") showToast("Connected to Mac · " + VERSION, "var(--green)", false);
   if (next === "disconnected") showToast("Mac not reachable · retrying…", "var(--red)", true);
 }
 
@@ -517,6 +521,7 @@ function twoFingerMove(t, c, dx, dy) {
     send({ type: "notification_center" });
     edgeDone = true;
     haptic();
+    showToast("Notification Center", "#fff", false);
   }
 }
 
@@ -528,6 +533,7 @@ function finishTwoFingerScroll() {
     // natural scrolling: fingers to the right = Back (Cmd+[), to the left = Forward (Cmd+])
     send({ type: "key", name: twoTotalX > 0 ? "lbracket" : "rbracket", mods: ["cmd"] });
     haptic();
+    showToast(twoTotalX > 0 ? "← Back" : "Forward →", "#fff", false);
   } else {
     startInertia();
   }
@@ -586,10 +592,13 @@ function systemSwipe(sx, sy) {
   }
   send({ type: "key", name, mods: ["ctrl"] });
   haptic();
+  const labels = { up: "Mission Control", down: "App Exposé", left: "← Previous Space", right: "Next Space →" };
+  showToast(labels[name], "#fff", false);   // so you can see the phone did its part
 }
 function showDesktop() {
   send({ type: "key", name: "f11", mods: [] });   // F11 = Show Desktop (Mac default)
   haptic();
+  showToast("Show Desktop", "#fff", false);
 }
 
 function onTouchEnd(e) {

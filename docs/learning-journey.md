@@ -77,14 +77,14 @@ Each milestone followed the same rule: **learn the concept, write the code, test
 
 ### M10. Windows (3 December)
 **Concepts:** cross-platform code with `sys.platform`, and one set of function names with a Mac version and a Windows version.
-**Built:** `windows_input.py`, OS-neutral "jobs" (`mission_control` becomes Ctrl+↑ on a Mac and Win+Tab on Windows), `start.bat`, and the HP Pavilion keyboard drawn from a photo of my wife's laptop.
+**Built:** `windows_input.py`, OS-neutral "jobs" (`mission_control` becomes Ctrl+↑ on a Mac and Win+Tab on Windows), `start.bat`, and the HP Pavilion keyboard drawn from a photo of my partner's laptop.
 
 ### M9. Portfolio (6 December)
 **Built:** this documentation, the screenshots, a pytest suite for the server logic and automatic test runs on GitHub.
 
 ## Real users changed the plan
 
-- **My wife** turned a Mac-only tool into a Mac and Windows tool, because she presents from an HP laptop without a mouse.
+- **My partner** turned a Mac-only tool into a Mac and Windows tool, because she presents from an HP laptop without a mouse.
 - **Watching who would use it** turned "open VS Code, run two Python files, find the IP address" into one double-click and a QR code.
 - **My mum's Mac** showed me the biggest limitation: on macOS 10.15 Catalina, PyObjC fails to load, so the server cannot start. Supporting older Macs is now on the roadmap.
 

@@ -31,11 +31,11 @@ No app to install on the phone: a web page, a small Python server and your Wi-Fi
 
 ## Why I built this
 
-**It started with YouTube ads.** One night my wife and I were watching YouTube in bed, lying with our heads at the far end from the MacBook. Every time an ad came on, I had to get up, reach the laptop and press "Skip". My iPhone was already in my hand, so I asked myself a simple question: why can my phone not be the trackpad?
+**It started with YouTube ads.** One night my partner and I were watching YouTube in bed, lying with our heads at the far end from the MacBook. Every time an ad came on, I had to get up, reach the laptop and press "Skip". My iPhone was already in my hand, so I asked myself a simple question: why can my phone not be the trackpad?
 
-**Then it became a gift.** When the Mac version worked, my wife praised it, and I was so happy that I wanted to build something for her too. She gives presentations on her Windows laptop (an HP Pavilion 14) but she has no mouse, so she usually borrows mine. I took a photo of her keyboard, drew the same layout key by key, and wrote a Windows backend so the same phone page could control her laptop.
+**Then it became a gift.** When the Mac version worked, my partner praised it, and I was so happy that I wanted to build something for her too. She gives presentations on her Windows laptop (an HP Pavilion 14) but she has no mouse, so she usually borrows mine. I took a photo of her keyboard, drew the same layout key by key, and wrote a Windows backend so the same phone page could control her laptop.
 
-**Then it had to be easy.** My wife was never going to open VS Code, run two Python files, look up her laptop's IP address and type it into Safari with a port number. So I turned the whole start-up into one double-click: `start.command` on a Mac and `start.bat` on Windows. The window shows a QR code, she scans it with the Camera app, and the trackpad opens already paired.
+**Then it had to be easy.** My partner was never going to open VS Code, run two Python files, look up her laptop's IP address and type it into Safari with a port number. So I turned the whole start-up into one double-click: `start.command` on a Mac and `start.bat` on Windows. The window shows a QR code, she scans it with the Camera app, and the trackpad opens already paired.
 
 **And it showed me its limits.** I also tried to set it up on my mum's Mac so she would not need a mouse either. It did not work: her Intel Mac runs macOS 10.15 Catalina, and the Python bridge to macOS (PyObjC) will not load there. That is now the first item under [Known limitations](#known-limitations), and fixing it is on the [roadmap](#roadmap).
 
@@ -65,7 +65,7 @@ I copied the settings of my own MacBook trackpad (tap to click, natural scrollin
 
 <img src="docs/images/ipad-keyboard.png" alt="The MacBook Air keyboard layout on an iPad, with a trackpad below it" width="440" align="right">
 
-- **Two layouts drawn from real laptops:** a MacBook Air (M1) and my wife's HP Pavilion 14.
+- **Two layouts drawn from real laptops:** a MacBook Air (M1) and my partner's HP Pavilion 14.
 - **The right one appears by itself.** The server tells the page which system it runs on. Hold the round button to pick the other layout.
 - **The top row does what is printed on it:** brightness, Mission Control, Spotlight, media and volume. Hold fn for real F1 to F12.
 - **Modifiers work like Sticky Keys:** tap once for the next key, tap twice to lock, or hold one with a finger and press a key with another.
@@ -199,7 +199,7 @@ I built this project to learn, and I used Claude (Anthropic's AI assistant) as m
 - every step ends with a `#todo` checklist and a test on the real iPhone;
 - after each session I write a few lines in a learning log: what I learned, what was hard, what is next.
 
-As the project grew, Claude also wrote larger pieces of code with me, which I reviewed and tested on my iPhone, my iPad, my MacBook and my wife's HP laptop. A few lines from my learning log:
+As the project grew, Claude also wrote larger pieces of code with me, which I reviewed and tested on my iPhone, my iPad, my MacBook and my partner's HP laptop. A few lines from my learning log:
 
 > *HTTP serves the page once; the WebSocket is the live channel.*
 >
@@ -219,7 +219,7 @@ I finished my first semester of a Bachelor of Computer Science (Artificial Intel
 | --- | --- | --- |
 | **INFO1012** Information Technology Systems | How computer systems are built from modules; internet architecture, including protocols, markup languages and web programming; how programs are represented and executed | The system is split into modules with one job each. It uses two protocols on two ports (HTTP for the page, WebSocket for live input), Bonjour `.local` names and HTTP headers such as `Cache-Control: no-store`. Touches become operating-system input events: key codes, modifier flags and Quartz `CGEvent`s posted at the HID level. |
 | **COMP1002** Problem Solving and Programming | Turning a problem statement into code with decomposition, pattern recognition and abstraction; choosing the right programming construct; debugging; industry programming standards | The goal was broken into ten milestones. Gestures are recognised from patterns in finger count, time and distance. One set of function names with a Mac and a Windows version is abstraction in practice. Two real debugging stories: a "sticky" Control key that turned clicks into right-clicks, and a cursor that stuttered until the server kept its own copy of the position. |
-| **COMP1015** Computing Innovations in the Modern World | Design thinking to create an ethical digital innovation; communication and teamwork; career planning | A full design-thinking loop with real people: the problem came from my own evening, the Windows version from my wife's presentations, the one-click start from watching who would really use it, and the main limitation from my mum's Mac. Privacy is part of the design: the PIN never travels to the server inside the address, and nothing leaves the local network. |
+| **COMP1015** Computing Innovations in the Modern World | Design thinking to create an ethical digital innovation; communication and teamwork; career planning | A full design-thinking loop with real people: the problem came from my own evening, the Windows version from my partner's presentations, the one-click start from watching who would really use it, and the main limitation from my mum's Mac. Privacy is part of the design: the PIN never travels to the server inside the address, and nothing leaves the local network. |
 | **COMP1003** Structured Data | Relational databases and SQL: design, queries, views, stored procedures, indexes and securing data access | There is no database in this project. The overlap is in the habits: every message is a small, typed record that is validated before use, and access is gated by a PIN. My next project adds a PostgreSQL back end so I can use this course properly. |
 | **CS50P** (Harvard, online) | Python: functions, conditionals, loops, exceptions, libraries, unit tests, file I/O | The server is plain Python: exceptions for dropped Wi-Fi and busy ports, third-party libraries (websockets, PyObjC, pynput, qrcode), `argparse` for `--new-pin`, file I/O and permissions for the PIN file, and a pytest suite. |
 | **CS50AI** (Harvard, online) | Search, knowledge, uncertainty, optimisation, machine learning, neural networks and language models | The gesture recogniser is a small hand-written classifier: fixed thresholds decide tap or drag, scroll or pinch, swipe or spread. The next step from the Learning week would be to learn those thresholds from recorded touches. The Language week also explained the transformer models behind the AI tutor I used. |
@@ -279,8 +279,8 @@ Polished tools already do this job, such as the Remote Mouse app (a phone app pl
 
 - [websockets](https://github.com/python-websockets/websockets), [PyObjC](https://github.com/ronaldoussoren/pyobjc), [pynput](https://github.com/moses-palmer/pynput) and [qrcode](https://github.com/lincolnloop/python-qrcode), which do the heavy lifting.
 - Claude, my tutor for this project.
-- My wife, my first user and my best tester.
+- My partner, my first user and my best tester.
 
 ## License
 
-[MIT](LICENSE) © 2026 Huy Nguyen. Built by Huy Nguyen, a first-year Computer Science (AI and ML) student at Adelaide University.
+[MIT](LICENSE) © 2026 Huy Nguyen. Built by Huy Nguyen ([LinkedIn](https://www.linkedin.com/in/huynguyen-cs)), a first-year Computer Science (AI and ML) student at Adelaide University.

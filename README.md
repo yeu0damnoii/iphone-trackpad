@@ -226,7 +226,7 @@ I finished my first semester of a Bachelor of Computer Science (Artificial Intel
 
 ## Known limitations
 
-- **Older Macs:** the server does not start on macOS 10.15 Catalina. PyObjC fails to load with a `Symbol not found` error (I tried PyObjC 13.1 and 10.3.2). As far as I can tell the cause is the old macOS version rather than the Intel chip, because PyObjC ships universal builds for both Intel and Apple silicon, but I have not tested an Intel Mac on a newer macOS yet.
+- **Older Macs (fix being tested):** on macOS 10.15 Catalina, PyObjC fails to load with a `Symbol not found` error (I tried PyObjC 13.1 and 10.3.2). PyObjC 13 is built for macOS 12 and newer, so on older Macs the server now skips it and uses `server/quartz_ctypes.py`, which calls CoreGraphics directly through Python's built-in `ctypes`. Its tests pass on Apple silicon and Intel Macs running a recent macOS; the next step is a test on my mum's Catalina Mac.
 - **Not encrypted:** trusted networks only (see the warning above).
 - **Gestures are shortcuts:** Mission Control and Spaces jump straight to the end state instead of following your fingers, and they need the default macOS shortcuts to be switched on.
 - **No pressure:** a phone screen cannot measure Force Click, and two-finger rotate and smart zoom are not supported.
@@ -237,7 +237,7 @@ I finished my first semester of a Bachelor of Computer Science (Artificial Intel
 ## Roadmap
 
 - [ ] A 30-second demo video of the phone and the screen side by side
-- [ ] Support older Macs such as my mum's, for example by calling CoreGraphics through `ctypes` instead of PyObjC
+- [ ] Support older Macs such as my mum's: a `ctypes` backend is written and tested on recent macOS, and is waiting for a test on macOS 10.15
 - [ ] An encrypted connection (HTTPS and WSS with a local certificate)
 - [ ] A settings panel for speed and natural scrolling, instead of constants in the code
 - [ ] Two-finger double-tap for smart zoom
@@ -257,14 +257,15 @@ iphone-trackpad/
 │   ├── input_backend.py   picks the macOS or Windows backend; maps jobs to shortcuts
 │   ├── mouse.py           macOS pointer: move, click, scroll, drag (Quartz)
 │   ├── keyboard.py        macOS keys, modifiers and media keys (Quartz and AppKit)
+│   ├── quartz_ctypes.py   CoreGraphics through ctypes, for Macs where PyObjC does not load
 │   └── windows_input.py   Windows mouse, keyboard and jobs (pynput)
 ├── web/
 │   └── index.html         the whole phone app: HTML, CSS and JavaScript
-├── tests/                 pytest suite for the server logic (runs on any system)
+├── tests/                 pytest suite: server logic (any system) + the ctypes backend (macOS)
 └── docs/                  how it works, the learning journey and the images
 ```
 
-The tests replace the real mouse and keyboard with a fake that only records calls, so they run on any computer (and on GitHub Actions) without moving your cursor. They cover input validation, the PIN file, the PIN check and lockout, message handling and the page server.
+The tests replace the real mouse and keyboard with a fake that only records calls, so they run on any computer (and on GitHub Actions) without moving your cursor. They cover input validation, the PIN file, the PIN check and lockout, message handling and the page server. On a Mac, extra tests build events with the `ctypes` backend and read them back without posting them; GitHub Actions runs those on an Apple silicon Mac and an Intel Mac.
 
 ```bash
 python3 -m pip install -r requirements-dev.txt

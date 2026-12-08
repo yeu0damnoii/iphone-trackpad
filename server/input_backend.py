@@ -12,7 +12,7 @@ says WHAT it wants ("mission_control"); this file decides HOW on this OS.
 import sys
 
 if sys.platform == "darwin":
-    from mouse import (move_cursor, drag_move, click, right_click, scroll,
+    from mouse import (BACKEND, move_cursor, drag_move, click, right_click, scroll,
                        mouse_down, mouse_up, open_notification_center)
     from keyboard import press_key, media_key
 
@@ -51,9 +51,10 @@ elif sys.platform == "win32":
                                mouse_down, mouse_up, press_key, media_key, run_action)
 
     OS_NAME = "windows"
+    BACKEND = "pynput"
 
 else:
     raise SystemExit("iPhone Trackpad runs on macOS or Windows only.")
 
-__all__ = ["OS_NAME", "move_cursor", "drag_move", "click", "right_click", "scroll",
+__all__ = ["OS_NAME", "BACKEND", "move_cursor", "drag_move", "click", "right_click", "scroll",
            "mouse_down", "mouse_up", "press_key", "media_key", "run_action"]

@@ -1,6 +1,9 @@
-pyobjc-core==13.1; sys_platform == "darwin"
-pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"
-pyobjc-framework-Quartz==13.1; sys_platform == "darwin"
+# PyObjC 13 is built for macOS 12 (Darwin 21) and newer. On older Macs, such as
+# macOS 10.15 Catalina, it fails to load, so it is not installed there and the
+# server uses server/quartz_ctypes.py instead (nothing extra to install).
+pyobjc-core==13.1; sys_platform == "darwin" and platform_release >= "21"
+pyobjc-framework-Cocoa==13.1; sys_platform == "darwin" and platform_release >= "21"
+pyobjc-framework-Quartz==13.1; sys_platform == "darwin" and platform_release >= "21"
 pynput==1.8.2; sys_platform == "win32"
 websockets==17.4
 qrcode

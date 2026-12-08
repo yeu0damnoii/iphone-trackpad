@@ -6,30 +6,62 @@ and posts it at the HID level, so macOS treats it exactly like input from a
 real trackpad or mouse.
 """
 import math
+import os
 import time
 
-from Quartz import (
-    CGEventCreate,
-    CGEventGetLocation,
-    CGEventCreateMouseEvent,
-    CGEventCreateScrollWheelEvent,
-    CGEventSetIntegerValueField,
-    CGEventSetFlags,
-    CGEventPost,
-    CGMainDisplayID,
-    CGDisplayBounds,
-    kCGHIDEventTap,
-    kCGEventMouseMoved,
-    kCGEventLeftMouseDown,
-    kCGEventLeftMouseUp,
-    kCGEventLeftMouseDragged,
-    kCGEventRightMouseDown,
-    kCGEventRightMouseUp,
-    kCGMouseButtonLeft,
-    kCGMouseButtonRight,
-    kCGMouseEventClickState,
-    kCGScrollEventUnitPixel,
-)
+# PyObjC's Quartz module when it loads; otherwise (for example on macOS 10.15, where
+# PyObjC fails with "Symbol not found") our own ctypes version with the same names.
+# TRACKPAD_BACKEND=ctypes forces the ctypes version, to test it on a newer Mac.
+try:
+    if os.environ.get("TRACKPAD_BACKEND") == "ctypes":
+        raise ImportError("ctypes backend requested")
+    from Quartz import (
+        CGEventCreate,
+        CGEventGetLocation,
+        CGEventCreateMouseEvent,
+        CGEventCreateScrollWheelEvent,
+        CGEventSetIntegerValueField,
+        CGEventSetFlags,
+        CGEventPost,
+        CGMainDisplayID,
+        CGDisplayBounds,
+        kCGHIDEventTap,
+        kCGEventMouseMoved,
+        kCGEventLeftMouseDown,
+        kCGEventLeftMouseUp,
+        kCGEventLeftMouseDragged,
+        kCGEventRightMouseDown,
+        kCGEventRightMouseUp,
+        kCGMouseButtonLeft,
+        kCGMouseButtonRight,
+        kCGMouseEventClickState,
+        kCGScrollEventUnitPixel,
+    )
+    BACKEND = "PyObjC"
+except (ImportError, OSError):
+    from quartz_ctypes import (
+        CGEventCreate,
+        CGEventGetLocation,
+        CGEventCreateMouseEvent,
+        CGEventCreateScrollWheelEvent,
+        CGEventSetIntegerValueField,
+        CGEventSetFlags,
+        CGEventPost,
+        CGMainDisplayID,
+        CGDisplayBounds,
+        kCGHIDEventTap,
+        kCGEventMouseMoved,
+        kCGEventLeftMouseDown,
+        kCGEventLeftMouseUp,
+        kCGEventLeftMouseDragged,
+        kCGEventRightMouseDown,
+        kCGEventRightMouseUp,
+        kCGMouseButtonLeft,
+        kCGMouseButtonRight,
+        kCGMouseEventClickState,
+        kCGScrollEventUnitPixel,
+    )
+    BACKEND = "ctypes"
 
 # ---------------- Tuning (change these, then restart the server) ----------------
 SPEED = 1.0          # base speed: 1.0 means 1 phone pixel = 1 Mac point

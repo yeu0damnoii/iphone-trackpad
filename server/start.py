@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 import http_server
+import input_backend
 import ws_server
 
 IS_WINDOWS = sys.platform == "win32"
@@ -107,6 +108,8 @@ def main():
 
     print()
     print(f"  iPhone Trackpad is running on {ws_server.OS_NAME}   (Ctrl+C to stop)")
+    if input_backend.BACKEND == "ctypes":
+        print("  (PyObjC is not available here, so it uses the built-in ctypes backend)")
     print()
     print(f"  On your iPhone / iPad open:  {url}")
     if host:

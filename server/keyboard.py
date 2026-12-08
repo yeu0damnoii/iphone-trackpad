@@ -8,22 +8,57 @@ Two kinds of keys:
 2. Media keys (volume, play/pause, brightness): on a Mac these are not normal keys.
    They are "system defined" events, so we build them with AppKit's NSEvent.
    (AppKit comes with pyobjc-framework-Quartz, nothing new to install.)
+
+Like mouse.py, this uses PyObjC when it loads, and quartz_ctypes.py otherwise
+(for example on macOS 10.15). TRACKPAD_BACKEND=ctypes forces the ctypes version.
 """
-from AppKit import NSEvent
-from Quartz import (
-    CGEventCreateKeyboardEvent,
-    CGEventSetFlags,
-    CGEventSetType,
-    CGEventPost,
-    kCGEventFlagsChanged,
-    kCGHIDEventTap,
-    kCGEventFlagMaskShift,
-    kCGEventFlagMaskControl,
-    kCGEventFlagMaskAlternate,
-    kCGEventFlagMaskCommand,
-    kCGEventFlagMaskSecondaryFn,
-    kCGEventFlagMaskNumericPad,
-)
+import os
+
+try:
+    if os.environ.get("TRACKPAD_BACKEND") == "ctypes":
+        raise ImportError("ctypes backend requested")
+    from AppKit import NSEvent
+    from Quartz import (
+        CGEventCreateKeyboardEvent,
+        CGEventSetFlags,
+        CGEventSetType,
+        CGEventPost,
+        kCGEventFlagsChanged,
+        kCGHIDEventTap,
+        kCGEventFlagMaskShift,
+        kCGEventFlagMaskControl,
+        kCGEventFlagMaskAlternate,
+        kCGEventFlagMaskCommand,
+        kCGEventFlagMaskSecondaryFn,
+        kCGEventFlagMaskNumericPad,
+    )
+    BACKEND = "PyObjC"
+
+    def _post_aux_key(key, state):
+        """One media key event, built with NSEvent (see media_key below)."""
+        event = NSEvent.otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2_(
+            NX_SYSDEFINED, (0, 0), state << 8, 0, 0, None, NX_SUBTYPE_AUX_KEY,
+            (key << 16) | (state << 8), -1,
+        )
+        CGEventPost(kCGHIDEventTap, event.CGEvent())
+
+except (ImportError, OSError):
+    from quartz_ctypes import (
+        CGEventCreateKeyboardEvent,
+        CGEventSetFlags,
+        CGEventSetType,
+        CGEventPost,
+        kCGEventFlagsChanged,
+        kCGHIDEventTap,
+        kCGEventFlagMaskShift,
+        kCGEventFlagMaskControl,
+        kCGEventFlagMaskAlternate,
+        kCGEventFlagMaskCommand,
+        kCGEventFlagMaskSecondaryFn,
+        kCGEventFlagMaskNumericPad,
+        post_aux_key as _post_aux_key,
+    )
+    BACKEND = "ctypes"
 
 # macOS virtual key codes (ABC / US layout). A key code is a POSITION on the keyboard,
 # not a letter: code 0 means "the key where A is printed".
@@ -121,11 +156,7 @@ def media_key(name):
     if key is None:
         return
     for state in (0xA, 0xB):              # 0xA = key down, 0xB = key up
-        event = NSEvent.otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2_(
-            NX_SYSDEFINED, (0, 0), state << 8, 0, 0, None, NX_SUBTYPE_AUX_KEY,
-            (key << 16) | (state << 8), -1,
-        )
-        CGEventPost(kCGHIDEventTap, event.CGEvent())
+        _post_aux_key(key, state)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,13 @@ permissions:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    # Linux runs the server logic tests; macOS also checks the ctypes
+    # CoreGraphics backend (tests/test_quartz_ctypes.py) on a real Mac.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -20,4 +26,4 @@ jobs:
       - name: Install packages
         run: python -m pip install -r requirements-dev.txt
       - name: Run tests
-        run: python -m pytest -q
+        run: python -m pytest -q -rs

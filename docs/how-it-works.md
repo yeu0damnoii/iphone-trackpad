@@ -24,6 +24,8 @@ There are three pieces, and each has one job:
 
 The backend is chosen when the server starts. `input_backend.py` imports `mouse.py` and `keyboard.py` (Quartz) on macOS, or `windows_input.py` (pynput) on Windows. Both offer the same function names (`move_cursor`, `click`, `scroll`, `press_key` and so on), so `ws_server.py` never needs to know which system it runs on.
 
+On macOS, `mouse.py` and `keyboard.py` use PyObjC's Quartz module when it loads. On older Macs where PyObjC does not load (macOS 11 and earlier, such as 10.15 Catalina), they fall back to `quartz_ctypes.py`, which calls the same CoreGraphics functions through Python's built-in `ctypes` and releases every event it creates. Media keys still go through `NSEvent`, reached through the Objective-C runtime. Setting `TRACKPAD_BACKEND=ctypes` forces this fallback, so it can be tested on a newer Mac.
+
 ## 2. The message protocol
 
 Every message is one small JSON object with a `type`. The phone sends roughly one movement message per screen frame while a finger moves, so the messages are kept tiny (numbers are rounded to two decimals) and compression is turned off.
@@ -166,3 +168,5 @@ What it does **not** protect against: someone who can read the network traffic. 
 - the PIN check (right PIN, wrong PIN, wrong first message, silence, lockout per device, reset after success);
 - message handling (each message reaches the right backend function, bad ones reach nothing, and the button is released if the phone drops mid-drag);
 - the page server (`Cache-Control: no-store`).
+
+`tests/test_quartz_ctypes.py` runs only on macOS. It builds mouse, scroll, keyboard and media-key events with the `ctypes` backend and reads them back (type, position, click state, wheel values, key code, flags) without ever posting them, checks that its constants match PyObjC's, and checks which backend `mouse.py` and `keyboard.py` pick. GitHub Actions runs it on an Apple silicon Mac and an Intel Mac.

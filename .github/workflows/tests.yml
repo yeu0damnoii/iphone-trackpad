@@ -11,11 +11,12 @@ permissions:
 jobs:
   pytest:
     # Linux runs the server logic tests; macOS also checks the ctypes
-    # CoreGraphics backend (tests/test_quartz_ctypes.py) on a real Mac.
+    # CoreGraphics backend (tests/test_quartz_ctypes.py) on real Macs:
+    # Apple silicon (macos-latest) and Intel (macos-15-intel).
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
